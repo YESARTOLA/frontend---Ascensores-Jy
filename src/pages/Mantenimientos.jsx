@@ -9,6 +9,7 @@ import EmptyState from '../components/common/EmptyState.jsx';
 import Pagination, { usePaginatedList } from '../components/common/Pagination.jsx';
 import ThOrden from '../components/common/ThOrden.jsx';
 import { useOrdenLocal } from '../hooks/useOrdenTabla.js';
+import { usePersistentState } from '../utils/usePersistentState.js';
 import { ListaMovil, FilaMovil, AccionFila } from '../components/common/ListaMovil.jsx';
 import PanelFiltros from '../components/common/PanelFiltros.jsx';
 import SeccionColapsable from '../components/common/SeccionColapsable.jsx';
@@ -68,7 +69,9 @@ const RANGO_ESTADO_EJECUCION = { Pendiente: 1, 'En curso': 2, Realizado: 3, Canc
 const RANGO_ESTADO_PERIODO = { pendiente: 1, completo: 2, aprobado: 3, facturado: 4, pagado: 5 };
 
 export default function Mantenimientos() {
-  const [tabActiva, setTabActiva] = useState('mantenimientos'); // 'mantenimientos' | 'planes'
+  // Pestaña, filtros, página y orden se recuerdan al abrir un detalle y volver
+  // (usePersistentState / persistKey).
+  const [tabActiva, setTabActiva] = usePersistentState('mantenimientos:tab', 'mantenimientos'); // 'mantenimientos' | 'planes'
   const [clientes, setClientes] = useState([]);
   const [ascensores, setAscensores] = useState([]);
   const [tipos, setTipos] = useState([]);
@@ -78,8 +81,8 @@ export default function Mantenimientos() {
   const [form, setForm] = useState(inicial);
   const [guardando, setGuardando] = useState(false);
   const guardandoRef = useRef(false);
-  const [filtroInst, setFiltroInst] = useState(FILTRO_INST_VACIO);
-  const [filtroPlanes, setFiltroPlanes] = useState({ q: '' });
+  const [filtroInst, setFiltroInst] = usePersistentState('mantenimientos:instancias:filtros', FILTRO_INST_VACIO);
+  const [filtroPlanes, setFiltroPlanes] = usePersistentState('mantenimientos:planes:filtros', { q: '' });
   const [planDetalle, setPlanDetalle] = useState(null);
   const [instanciasPlan, setInstanciasPlan] = useState([]);
   const [cargandoInstanciasPlan, setCargandoInstanciasPlan] = useState(false);
@@ -146,7 +149,7 @@ export default function Mantenimientos() {
   }, [planAEliminar]);
 
   const { data, loading, total, page, pageSize, totalPages, setPage, setPageSize, recargar, orden: ordenPlanes } =
-    usePaginatedList(mantenimientosService.paginate, filtroPlanes, { initialPageSize: 25 });
+    usePaginatedList(mantenimientosService.paginate, filtroPlanes, { initialPageSize: 25, persistKey: 'mantenimientos:planes' });
   const cargar = recargar;
   useEffect(() => {
     Promise.all([
@@ -178,7 +181,7 @@ export default function Mantenimientos() {
     data: instancias, loading: cargandoInstancias, total: totalInstancias,
     page: pageInst, pageSize: pageSizeInst, totalPages: totalPagesInst,
     setPage: setPageInst, setPageSize: setPageSizeInst, recargar: recargarInstancias, orden: ordenInst
-  } = usePaginatedList(mantenimientosService.instanciasPaginate, filtrosInstServidor, { initialPageSize: 25 });
+  } = usePaginatedList(mantenimientosService.instanciasPaginate, filtrosInstServidor, { initialPageSize: 25, persistKey: 'mantenimientos:instancias' });
 
   const ascensoresFiltroInst = filtroInst.id_cliente
     ? ascensores.filter(a => String(a.edificio?.cliente?.id) === String(filtroInst.id_cliente))

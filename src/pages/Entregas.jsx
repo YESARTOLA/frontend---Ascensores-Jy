@@ -16,6 +16,7 @@ import { useAuth } from '../features/auth/AuthContext.jsx';
 import { badgeEstado, formatFecha, formatFechaHora, hoyISO, toYMDLima } from '../utils/formatters.js';
 import { estaServicioFinalizado } from '../utils/estadoServicio.js';
 
+import { usePersistentState } from '../utils/usePersistentState.js';
 const TIPOS = ['Entrega parcial', 'Entrega final', 'Entrega documental', 'Entrega técnica'];
 const ESTADOS = ['Pendiente', 'Entregada', 'Observada', 'Aprobada'];
 const inicial = () => ({ id_servicio: '', tipo_entrega: 'Entrega final', fecha_entrega: hoyISO(), descripcion: '', documentos: [], estado_entrega: 'Entregada' });
@@ -25,14 +26,14 @@ export default function Entregas() {
   const [open, setOpen] = useState(false);
   const [editId, setEditId] = useState(null);
   const [form, setForm] = useState(inicial);
-  const [filtros, setFiltros] = useState({ tipo_entrega: '', estado_entrega: '', id_servicio: '' });
+  const [filtros, setFiltros] = usePersistentState('entregas:filtros', { tipo_entrega: '', estado_entrega: '', id_servicio: '' });
   const toast = useToast();
   const carga = useCargaArchivos();
   const { esSuperAdmin, esAdmin } = useAuth();
   const puedeCrear = esSuperAdmin || esAdmin;
 
   const { data, loading, total, page, pageSize, totalPages, setPage, setPageSize, recargar, orden } =
-    usePaginatedList(entregasService.paginate, filtros, { initialPageSize: 25 });
+    usePaginatedList(entregasService.paginate, filtros, { initialPageSize: 25, persistKey: 'entregas' });
   const cargar = recargar;
   const filtrados = data;
 

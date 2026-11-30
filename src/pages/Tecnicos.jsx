@@ -10,6 +10,7 @@ import { useToast } from '../components/common/Toast.jsx';
 import { useAuth } from '../features/auth/AuthContext.jsx';
 import { badgeEstado, sanearTelefono, formatTelefono } from '../utils/formatters.js';
 
+import { usePersistentState } from '../utils/usePersistentState.js';
 const inicial = { nombre: '', telefono: '', documento: '', especialidades: '', estado_operativo: 'Disponible', observaciones: '' };
 const ESTADOS = ['Disponible', 'Ocupado', 'En servicio', 'Inactivo', 'Suspendido'];
 
@@ -20,8 +21,8 @@ export default function Tecnicos() {
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState(inicial);
   const [editId, setEditId] = useState(null);
-  const [q, setQ] = useState('');
-  const [filtroEstado, setFiltroEstado] = useState('');
+  const [q, setQ] = usePersistentState('tecnicos:q', '');
+  const [filtroEstado, setFiltroEstado] = usePersistentState('tecnicos:estado', '');
   const [vista, setVista] = useState(() => localStorage.getItem(VISTA_KEY) || 'cards');
   const toast = useToast();
   const { esSuperAdmin, esAdmin } = useAuth();
@@ -31,7 +32,7 @@ export default function Tecnicos() {
   // estado_operativo). Sin ?page= el endpoint sigue devolviendo todo para los
   // selects de otras pantallas; aquí paginamos.
   const { data, loading, total, page, pageSize, totalPages, setPage, setPageSize, recargar, orden } =
-    usePaginatedList(tecnicosService.paginate, { q, estado_operativo: filtroEstado }, { initialPageSize: 25 });
+    usePaginatedList(tecnicosService.paginate, { q, estado_operativo: filtroEstado }, { initialPageSize: 25, persistKey: 'tecnicos' });
   const cargar = recargar;
 
   useEffect(() => { localStorage.setItem(VISTA_KEY, vista); }, [vista]);

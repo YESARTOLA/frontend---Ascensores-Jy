@@ -15,6 +15,7 @@ import { esAscensorServiciable } from '../utils/ascensoresSeleccion.js';
 import ProgramacionDias from '../components/common/ProgramacionDias.jsx';
 import { tramoDeUnDia, fechasDesdeTramos, payloadDias, errorDeTramos } from '../utils/programacion.js';
 
+import { usePersistentState } from '../utils/usePersistentState.js';
 const FORM_ID = 'form-atencion-rapida';
 // SSoT de niveles de urgencia del módulo: alimenta tanto el filtro como el
 // <select> del formulario. "seguimiento" es un estado de baja prioridad para
@@ -44,9 +45,9 @@ export default function AtencionesRapidas() {
   const puedeCrear = esSuperAdmin || esAdmin || esCoordinador;
   const puedeEditar = esSuperAdmin || esAdmin || esCoordinador;
 
-  const [filtros, setFiltros] = useState({ q: '', estado_atencion: '', nivel_urgencia: '', id_responsable_usuario: '' });
+  const [filtros, setFiltros] = usePersistentState('atenciones-rapidas:filtros', { q: '', estado_atencion: '', nivel_urgencia: '', id_responsable_usuario: '' });
   const { data, loading, total, page, pageSize, totalPages, setPage, setPageSize, recargar, orden } =
-    usePaginatedList(atencionesRapidasService.paginate, filtros, { initialPageSize: 25 });
+    usePaginatedList(atencionesRapidasService.paginate, filtros, { initialPageSize: 25, persistKey: 'atenciones-rapidas' });
 
   useEffect(() => {
     // Cada catálogo se aplica por separado: si uno falla, los demás selectores

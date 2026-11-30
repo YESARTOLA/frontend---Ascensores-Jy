@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { serviciosService } from '../../services';
 import { useAuth } from '../../features/auth/AuthContext.jsx';
 import SeccionColapsable from '../common/SeccionColapsable.jsx';
+import BotonHistorial from '../common/HistorialCambios.jsx';
 import BarraProgresoCarga from '../common/BarraProgresoCarga.jsx';
 import useCargaArchivos from '../../hooks/useCargaArchivos.js';
 import { useToast } from '../common/Toast.jsx';
@@ -30,8 +31,11 @@ import { DESTINATARIOS_ALERTA, etiquetasDestinatarios } from '../../utils/destin
  *   estadoServicio      — estado_servicio actual; cierra el formulario cuando
  *                         entra en revisión administrativa o más allá (salvo
  *                         para admin/super_admin, que siguen hasta el cierre)
+ *   edicionAbierta      — servicio de una EMERGENCIA: el usuario registra,
+ *                         corrige y elimina en cualquier estado (lo decide
+ *                         ServicioDetalle con puedeEditarRegistrosEmergencia).
  */
-export default function ObservacionesServicioPanel({ idServicio, tecnicosAsignados, estadoServicio }) {
+export default function ObservacionesServicioPanel({ idServicio, tecnicosAsignados, estadoServicio, edicionAbierta = false }) {
   const { user, esSuperAdmin, esAdmin, esCoordinador, esTecnico } = useAuth();
   const toast = useToast();
   const carga = useCargaArchivos();
@@ -62,8 +66,8 @@ export default function ObservacionesServicioPanel({ idServicio, tecnicosAsignad
   const tecnicoAsignado = esTecnico && Array.isArray(tecnicosAsignados)
     && tecnicosAsignados.some(a => a.estado === 1 && a.id_tecnico === user?.id_tecnico);
   const bloqueadoPorEstado = expedienteCongelado(estadoServicio, esAdminUI);
-  const gestionaRegistros = (esSuperAdmin || esAdmin || esCoordinador) && !bloqueadoPorEstado;
-  const puedeRegistrar = ((esSuperAdmin || esAdmin || esCoordinador) || tecnicoAsignado) && !bloqueadoPorEstado;
+  const gestionaRegistros = edicionAbierta || ((esSuperAdmin || esAdmin || esCoordinador) && !bloqueadoPorEstado);
+  const puedeRegistrar = edicionAbierta || (((esSuperAdmin || esAdmin || esCoordinador) || tecnicoAsignado) && !bloqueadoPorEstado);
   const puedeAtender = esSuperAdmin || esAdmin || esCoordinador;
 
   const cargar = () => {
@@ -193,6 +197,8 @@ export default function ObservacionesServicioPanel({ idServicio, tecnicosAsignad
     <SeccionColapsable
       titulo="Observaciones técnicas"
       cuerpo={false}
+      acciones={<BotonHistorial titulo="Observaciones técnicas"
+        cargar={() => serviciosService.historial(idServicio, { seccion: 'observaciones' })} />}
       resumen={items.length > 0
         ? <span className={pendientes > 0 ? 'badge-amber' : 'badge-green'}>
             {pendientes > 0 ? `${pendientes} pendiente${pendientes === 1 ? '' : 's'} · ` : ''}{items.length} total

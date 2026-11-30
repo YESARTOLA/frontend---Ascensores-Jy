@@ -1,12 +1,14 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef } from 'react';
 import { accesorDe, ordenarFilas, siguienteOrden } from '../utils/ordenTabla.js';
+import { usePersistentState } from '../utils/usePersistentState.js';
 
 /**
  * Estado de orden de una tabla: { campo, dir, alternar(campo) }.
  * Es lo que recibe <ThOrden orden={…}>. `campo` null = orden por defecto.
+ * Con `persistKey` el orden se recuerda al salir y volver (listados).
  */
-export function useEstadoOrden(inicial = null) {
-  const [estado, setEstado] = useState(() => inicial ?? { campo: null, dir: 'asc' });
+export function useEstadoOrden(inicial = null, persistKey = null) {
+  const [estado, setEstado] = usePersistentState(persistKey, () => inicial ?? { campo: null, dir: 'asc' });
   const alternar = useCallback((campo) => setEstado(prev => siguienteOrden(prev, campo)), []);
   return useMemo(() => ({ ...estado, alternar }), [estado, alternar]);
 }
@@ -29,9 +31,12 @@ export function useEstadoOrden(inicial = null) {
  * `accesores` mapea cada campo a una función fila → valor o a una ruta con
  * puntos; un campo sin accesor usa la propiedad homónima de la fila. Ordena
  * por el VALOR (fecha, número), no por el texto formateado de la celda.
+ *
+ * `persistKey` (opcional): en tablas de listado, recuerda el orden al abrir un
+ * registro y volver (ver usePersistentState).
  */
-export function useOrdenLocal(filas, accesores = {}, inicial = null) {
-  const orden = useEstadoOrden(inicial);
+export function useOrdenLocal(filas, accesores = {}, inicial = null, persistKey = null) {
+  const orden = useEstadoOrden(inicial, persistKey);
   // Los accesores suelen declararse en línea: se leen por ref para no
   // reordenar en cada render por una identidad nueva del objeto.
   const accesoresRef = useRef(accesores);

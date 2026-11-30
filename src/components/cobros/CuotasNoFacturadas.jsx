@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { cobrosService, facturasService } from '../../services';
 import Loader from '../common/Loader.jsx';
@@ -19,6 +19,7 @@ import { TIPOS_COMPROBANTE, ejemploNumeroComprobante, tipoComprobanteSugerido } 
 import { exportarExcelTabla, exportarPDFTabla } from '../../utils/exportTabla.js';
 import { etiquetaMoneda } from '../../utils/excelNumeros.js';
 
+import { usePersistentState } from '../../utils/usePersistentState.js';
 // Espejo de las opciones del filtro por tipo de servicio de Cobros.jsx.
 const TIPOS_CATEGORIA = [
   { value: 'correctivo', label: 'Correctivo' },
@@ -96,17 +97,20 @@ const COLUMNAS_EXPORT = [
 //     fila de Contabilidad directamente a las cuotas de ese cliente);
 //   · focoKey — cambia para volver a aplicar `filtrosIniciales` sin remontar;
 //   · onFacturaEmitida — aviso al contenedor tras emitir, para que refresque sus
-//     propias listas (en Contabilidad, la tabla de servicios y sus contadores).
+//     propias listas (en Contabilidad, la tabla de servicios y sus contadores);
+//   · persistKey — clave con la que se recuerdan filtros, página y orden al
+//     abrir un cobro y volver (cada módulo que la usa tiene la suya).
 export default function CuotasNoFacturadas({
-  clientes = [], proyectos = [], filtrosIniciales = null, focoKey = null, onFacturaEmitida
+  clientes = [], proyectos = [], filtrosIniciales = null, focoKey = null, onFacturaEmitida, persistKey = null
 }) {
-  const [filtros, setFiltros] = useState(() => ({ ...FILTROS_INIT, ...(filtrosIniciales || {}) }));
+  const clave = (sufijo) => (persistKey ? `${persistKey}:${sufijo}` : null);
+  const [filtros, setFiltros] = usePersistentState(clave('filtros'), () => ({ ...FILTROS_INIT, ...(filtrosIniciales || {}) }));
   const [data, setData] = useState([]);
   const [resumen, setResumen] = useState(null);
   const [loading, setLoading] = useState(true);
   const [exportando, setExportando] = useState(false);
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(25);
+  const [page, setPage] = usePersistentState(clave('pagina'), 1);
+  const [pageSize, setPageSize] = usePersistentState(clave('tamano'), 25);
   const [total, setTotal] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
   const [version, setVersion] = useState(0);
@@ -127,7 +131,7 @@ export default function CuotasNoFacturadas({
   // Orden por columna: lo resuelve el backend sobre TODAS las cuotas filtradas
   // (cobrosController → ordenesCuotasPorFacturar) antes de cortar la página.
   // Cambiar de columna vuelve a la página 1.
-  const ordenBase = useEstadoOrden();
+  const ordenBase = useEstadoOrden(null, clave('orden'));
   const orden = useMemo(() => ({
     ...ordenBase,
     alternar: (campo) => { ordenBase.alternar(campo); setPage(1); }
@@ -144,6 +148,8 @@ export default function CuotasNoFacturadas({
         setTotal(res?.total ?? res?.data?.length ?? 0);
         setTotalPages(res?.totalPages ?? 1);
         setResumen(res?.resumen ?? null);
+        // Página recordada que ya no existe: la última disponible.
+        if (res?.totalPages >= 1 && page > res.totalPages) setPage(res.totalPages);
       })
       .catch(() => { if (!cancel) { setData([]); setTotal(0); setTotalPages(1); setResumen(null); } })
       .finally(() => { if (!cancel) setLoading(false); });
@@ -151,8 +157,15 @@ export default function CuotasNoFacturadas({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [page, pageSize, filtrosKey, version, orden.campo, orden.dir]);
 
-  // Al cambiar filtros, volver a la primera página.
-  useEffect(() => { setPage(1); }, [filtrosKey]);
+  // Al cambiar filtros, volver a la primera página (al montar no: se respeta
+  // la página recordada).
+  const filtrosPreviosRef = useRef(filtrosKey);
+  useEffect(() => {
+    if (filtrosPreviosRef.current === filtrosKey) return;
+    filtrosPreviosRef.current = filtrosKey;
+    setPage(1);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filtrosKey]);
 
   // Foco pedido por el contenedor: reaplica `filtrosIniciales` cada vez que
   // cambia `focoKey`. Así, pulsar "Facturar mes" en una fila de Contabilidad

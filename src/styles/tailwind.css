@@ -312,6 +312,33 @@
   .scroll-thin::-webkit-scrollbar { width: 6px; height: 6px; }
   .scroll-thin::-webkit-scrollbar-thumb { background: rgba(77,128,147,0.35); border-radius: 99px; }
 
+  /* Barra horizontal flotante de las tablas (BarraScrollHorizontal.jsx): fija
+     al pie de la pantalla mientras el pie de la tabla —con su barra propia—
+     no se ve. Va encima del contenido: no cambia el alto ni el ancho de nada. */
+  .barra-scroll-x {
+    position: fixed;
+    z-index: 30;
+    overflow-x: scroll;
+    overflow-y: hidden;
+    background: rgba(255,255,255,0.94);
+    border-top: 1px solid rgba(40,62,73,0.10);
+    box-shadow: 0 -6px 14px -8px rgba(40,62,73,0.22);
+  }
+  .barra-scroll-x::-webkit-scrollbar { height: 12px; }
+  .barra-scroll-x::-webkit-scrollbar-track { background: rgba(77,128,147,0.08); }
+  .barra-scroll-x::-webkit-scrollbar-thumb {
+    background: rgba(77,128,147,0.55);
+    border-radius: 99px;
+    border: 2px solid transparent;
+    background-clip: padding-box;
+  }
+  .barra-scroll-x::-webkit-scrollbar-thumb:hover { background-color: rgba(77,128,147,0.80); }
+  /* Firefox (sin ::-webkit-scrollbar). */
+  @supports not selector(::-webkit-scrollbar) {
+    .barra-scroll-x { scrollbar-color: rgba(77,128,147,0.55) rgba(77,128,147,0.08); }
+  }
+  @media print { .barra-scroll-x { display: none; } }
+
   /* Zona segura del dispositivo (barra de gestos del iPhone, notch). Sin esto,
      la nav inferior y los footers de los modales quedan bajo el indicador. */
   .pb-safe { padding-bottom: env(safe-area-inset-bottom, 0px); }

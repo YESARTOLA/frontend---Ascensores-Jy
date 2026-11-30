@@ -20,7 +20,7 @@ import {
   subtituloCalendario
 } from '../utils/visibilidadCalendario.js';
 import { TZ, fmtDiaLargo, ymdLima, fechaLima, rangoMes, mesLabelLima, mesLabelCortoLima } from '../utils/calendarioFechas.js';
-import { usePersistentState } from '../utils/usePersistentState.js';
+import { usePersistentState, usePersistentDate } from '../utils/usePersistentState.js';
 import CalendarioControles from '../components/common/CalendarioControles.jsx';
 import CalendarioMes from '../components/common/CalendarioMes.jsx';
 import PanelFiltros from '../components/common/PanelFiltros.jsx';
@@ -60,7 +60,8 @@ function ubicacionEvento(e) {
 }
 
 export default function Calendario() {
-  const [cursor, setCursor] = useState(new Date());
+  // Mes visible y modo (lista/mes) se recuerdan al abrir un evento y volver.
+  const [cursor, setCursor] = usePersistentDate('calendario:mes');
   const [eventos, setEventos] = useState([]);
   const [loading, setLoading] = useState(true);
   // En el teléfono la lista es el modo útil, así que arranca ahí; pero el
@@ -68,7 +69,8 @@ export default function Calendario() {
   // horizontal. Antes se forzaba con `window.innerWidth < 768` leído durante
   // el render: además de anular el botón en móvil, no reaccionaba al girar el
   // dispositivo ni al redimensionar la ventana.
-  const [modoLista, setModoLista] = useState(
+  const [modoLista, setModoLista] = usePersistentState(
+    'calendario:modoLista',
     () => typeof window !== 'undefined' && window.matchMedia('(max-width: 767px)').matches
   );
   const [diaSeleccionado, setDiaSeleccionado] = useState(null);

@@ -11,6 +11,7 @@ import ThOrden from '../components/common/ThOrden.jsx';
 import { useOrdenLocal } from '../hooks/useOrdenTabla.js';
 import { useAuth } from '../features/auth/AuthContext.jsx';
 import { formatFecha, formatFechaHora, formatMonto, badgeEstado, codigosAscensores, resumenAscensores, formatTelefono, nombreEdificio } from '../utils/formatters.js';
+import { etiquetaUrgencia } from '../utils/urgenciaAtencion.js';
 import MapaUbicacion from '../components/common/MapaUbicacion.jsx';
 import { coordsDe } from '../utils/mapa.js';
 import EdificioForm, { edificioFormInicial, edificioToForm } from '../components/edificios/EdificioForm.jsx';
@@ -366,7 +367,7 @@ export default function Cliente360() {
                     <span className="font-mono text-slate-500 shrink-0">{e.ascensor?.codigo}</span>
                     <div className="flex-1">
                       <div className="text-slate-700">{e.motivo}</div>
-                      <div className="text-slate-400">{formatFechaHora(e.fecha_reporte)} · {e.nivel_urgencia}</div>
+                      <div className="text-slate-400">{formatFechaHora(e.fecha_reporte)}{e.nivel_urgencia && ` · ${etiquetaUrgencia(e.nivel_urgencia)}`}</div>
                     </div>
                     <span className={badgeEstado(e.estado_emergencia)}>{e.estado_emergencia}</span>
                   </li>

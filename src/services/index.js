@@ -143,6 +143,10 @@ export const serviciosService = {
   // Corrige el informe de cierre del técnico (observaciones y descargo).
   actualizarInformeTecnico: (idServicio, payload) => api.patch(`/servicios/${idServicio}/informe-tecnico`, payload).then(r => r.data?.data ?? r.data),
   eliminarObservacion: (id) => api.delete(`/servicios/observaciones/${id}`).then(r => r.data),
+  // Historial de cambios de una sección del detalle:
+  // seccion = guias | ot | evidencias | observaciones | checklist | informe
+  // (evidencias admite momento = Antes | Despues | Coordinacion).
+  historial: (idServicio, params) => api.get(`/servicios/${idServicio}/historial`, { params }).then(r => r.data?.data ?? r.data),
   // Checklist de finalización (progresivo: se llena durante "En curso")
   obtenerFinalizacion: (idServicio) => api.get(`/servicios/${idServicio}/finalizacion`).then(r => r.data?.data ?? r.data),
   guardarRespuestaChecklist: (idServicio, idItem, payload) => api.patch(`/servicios/${idServicio}/finalizacion/items/${idItem}`, payload).then(r => r.data?.data ?? r.data),
@@ -170,6 +174,11 @@ export const cobrosService = {
   setPlanCuotas: (id, payload) => api.put(`/cobros/${id}/plan-cuotas`, payload).then(r => r.data),
   registrarPago: (id, payload) => api.post(`/cobros/${id}/pagos`, payload).then(r => r.data),
   editarPago: (id, idPago, payload) => api.put(`/cobros/${id}/pagos/${idPago}`, payload).then(r => r.data),
+  // Detracción de los abonos: control global y depósitos de cada abono.
+  detracciones: (params) => api.get('/cobros/detracciones', { params }).then(r => r.data),
+  registrarPagoDetraccion: (id, idPago, payload) => api.post(`/cobros/${id}/pagos/${idPago}/detraccion`, payload).then(r => r.data),
+  editarPagoDetraccion: (id, idPago, idDeposito, payload) => api.put(`/cobros/${id}/pagos/${idPago}/detraccion/${idDeposito}`, payload).then(r => r.data),
+  eliminarPagoDetraccion: (id, idPago, idDeposito) => api.delete(`/cobros/${id}/pagos/${idPago}/detraccion/${idDeposito}`).then(r => r.data),
   recordatorio: (id) => api.post(`/cobros/${id}/recordatorio`).then(r => r.data?.data ?? r.data),
   cerrar: (id) => api.patch(`/cobros/${id}/cerrar`).then(r => r.data),
   cuotasCalendario: (params) => api.get('/cobros/cuotas-calendario', { params }).then(r => r.data?.data ?? r.data),
@@ -217,7 +226,11 @@ export const emergenciasService = {
   get: (id) => api.get(`/emergencias/${id}`).then(r => r.data?.data ?? r.data),
   create: (d) => api.post('/emergencias', d).then(r => r.data?.data ?? r.data),
   update: (id, d) => api.put(`/emergencias/${id}`, d).then(r => r.data?.data ?? r.data),
+  // Urgencia informativa: se cambia sola y en cualquier estado (utils/urgenciaAtencion.js).
+  cambiarUrgencia: (id, nivel_urgencia) => api.patch(`/emergencias/${id}/urgencia`, { nivel_urgencia }).then(r => r.data?.data ?? r.data),
   remove: (id) => api.delete(`/emergencias/${id}`).then(r => r.data),
+  // Historial de cambios de la emergencia (datos y fotos/videos de contexto).
+  historial: (id) => api.get(`/emergencias/${id}/historial`).then(r => r.data?.data ?? r.data),
   // Adjuntos de contexto (fotos/videos de la falla) que revisa el técnico asignado.
   // `listarArchivos` devuelve la respuesta completa porque el backend acompaña
   // los datos con meta.max y meta.puede_gestionar.
@@ -232,6 +245,8 @@ export const correctivosService = {
   get: (id) => api.get(`/correctivos/${id}`).then(r => r.data?.data ?? r.data),
   create: (d) => api.post('/correctivos', d).then(r => r.data?.data ?? r.data),
   update: (id, d) => api.put(`/correctivos/${id}`, d).then(r => r.data?.data ?? r.data),
+  // Urgencia informativa: se cambia sola y en cualquier estado (utils/urgenciaAtencion.js).
+  cambiarUrgencia: (id, nivel_urgencia) => api.patch(`/correctivos/${id}/urgencia`, { nivel_urgencia }).then(r => r.data?.data ?? r.data),
   remove: (id) => api.delete(`/correctivos/${id}`).then(r => r.data),
   // Adjuntos de contexto (fotos/videos de la falla), igual que en emergencias.
   listarArchivos: (id) => api.get(`/correctivos/${id}/archivos`).then(r => r.data),
@@ -371,6 +386,18 @@ export const recordatoriosService = {
   proximos: (limit = 10) => api.get('/recordatorios/proximos', { params: { limit } }).then(r => r.data?.data ?? r.data),
   // Usuarios activos a quienes se puede registrar un recordatorio.
   destinatarios: () => api.get('/recordatorios/destinatarios').then(r => r.data?.data ?? r.data)
+};
+
+// Historial · «Por ascensor»: registros de cada ascensor (mantenimientos,
+// correctivos, emergencias, observaciones, alertas…) según los permisos del rol.
+export const historialAscensoresService = {
+  // Detalle: un registro por fila, con `totales` y `tipos` junto a la página.
+  paginate: (params) => api.get('/historial-ascensores', { params }).then(r => r.data),
+  // Una fila por ascensor con sus conteos.
+  resumen: (params) => api.get('/historial-ascensores/resumen', { params }).then(r => r.data),
+  // Ascensores elegibles en el filtro (también para la pestaña de recordatorios)
+  // y tipos que el rol puede ver: { data, tipos }.
+  ascensores: () => api.get('/historial-ascensores/ascensores').then(r => r.data)
 };
 
 export const usuariosService = {

@@ -17,15 +17,20 @@ import AdjuntosRegistroModal, { ADJUNTOS_EMERGENCIA } from '../components/common
 import FiltrosEjecucionTecnico, { FILTROS_EJECUCION_VACIOS, contarFiltrosActivos } from '../components/common/FiltrosEjecucionTecnico.jsx';
 import { badgeEstado, formatFecha, formatFechaHora, hoyISO, nombreCliente, nombreEdificio } from '../utils/formatters.js';
 import { esAscensorServiciable } from '../utils/ascensoresSeleccion.js';
-import { esServicioEditable, esEmergenciaCerrada, estaServicioFinalizado, ESTADOS_EMERGENCIA } from '../utils/estadoServicio.js';
+import { esEmergenciaCerrada, esEmergenciaEditable, estaServicioFinalizado, ESTADOS_EMERGENCIA, ROLES_EDICION_EMERGENCIA } from '../utils/estadoServicio.js';
+import BotonHistorial, { HistorialCambiosModal } from '../components/common/HistorialCambios.jsx';
 import ProgramacionDias from '../components/common/ProgramacionDias.jsx';
+import SelectorUrgencia from '../components/common/SelectorUrgencia.jsx';
 import {
   tramoDeUnDia, tramosDeServicio, fechasDesdeTramos, payloadDias, errorDeTramos, etiquetaProgramacion
 } from '../utils/programacion.js';
+import { URGENCIA_INICIAL, opcionesUrgencia, esUrgenciaAnterior, etiquetaUrgencia, badgeUrgencia } from '../utils/urgenciaAtencion.js';
 
-const NIVELES_URGENCIA = ['alta', 'media', 'baja'];
+// «Estado interno» (columna nivel_urgencia), informativo: En seguimiento · Cotizado · Aceptado (utils/urgenciaAtencion.js).
+const URGENCIAS = opcionesUrgencia('emergencia');
 import { actualizarFilaAsignacion, validarConsistenciaAsignaciones, tecnicosDisponiblesPara } from '../utils/asignaciones.js';
 
+import { usePersistentState } from '../utils/usePersistentState.js';
 const ROLES_ASIG = ['Responsable principal', 'Apoyo técnico', 'Especialista', 'Supervisor técnico'];
 const FORM_ID = 'form-emergencia';
 
@@ -35,7 +40,7 @@ const FORM_ID = 'form-emergencia';
 // un tramo con desde === hasta; un rango, uno con hasta posterior. Se combinan.
 // Sin campos económicos: la emergencia se registra siempre sin costo (el
 // backend la crea en 0 y marcada `sin_cobro`).
-const inicial = { id_cliente: '', id_ascensor: '', motivo: '', nivel_urgencia: 'alta', tramos: [], hora_programada: '', fecha_estimada_entrega: '', observaciones: '' };
+const inicial = { id_cliente: '', id_ascensor: '', motivo: '', nivel_urgencia: URGENCIA_INICIAL.emergencia, tramos: [], hora_programada: '', fecha_estimada_entrega: '', observaciones: '' };
 
 // `numero_ot`: N.º de orden de trabajo del servicio vinculado (la sube el
 // técnico durante la ejecución); el backend busca por coincidencia parcial.
@@ -58,16 +63,38 @@ export default function Emergencias() {
   const [guardando, setGuardando] = useState(false);
   const guardandoRef = useRef(false);
   const toast = useToast();
-  const { esSuperAdmin, esAdmin, esCoordinador } = useAuth();
+  const { esSuperAdmin, esAdmin, esCoordinador, rol } = useAuth();
   const puedeCrear = esSuperAdmin || esAdmin || esCoordinador;
-  const puedeEditar = esSuperAdmin || esAdmin || esCoordinador;
+  // Editar: cualquier rol que ve el módulo, en cualquier estado salvo cancelada
+  // (el técnico solo ve las suyas). Cada cambio queda en el Historial. Espejo de
+  // backend/utils/registrosTecnico.js («EMERGENCIAS: edición abierta»).
+  const puedeEditar = ROLES_EDICION_EMERGENCIA.includes(rol);
+  // Emergencia cuyo historial de cambios está abierto desde la tabla.
+  const [historialDe, setHistorialDe] = useState(null);
+  const tituloHistorial = (em) => (em?.servicio?.codigo ? `Emergencia ${em.servicio.codigo}` : 'Emergencia');
   // Eliminar una emergencia (y su servicio vinculado) queda restringido al superadministrador.
   const puedeEliminar = esSuperAdmin;
 
-  const [filtros, setFiltros] = useState(FILTROS_VACIOS);
+  const [filtros, setFiltros] = usePersistentState('emergencias:filtros', FILTROS_VACIOS);
   const { data, loading, total, page, pageSize, totalPages, setPage, setPageSize, recargar, orden } =
-    usePaginatedList(emergenciasService.paginate, filtros, { initialPageSize: 25 });
+    usePaginatedList(emergenciasService.paginate, filtros, { initialPageSize: 25, persistKey: 'emergencias' });
   const cargar = recargar;
+
+  // Urgencias cambiadas desde la tabla: se aplican sin recargar la lista y se
+  // descartan cuando llega una página nueva (que ya las trae guardadas).
+  const [urgenciasCambiadas, setUrgenciasCambiadas] = useState({});
+  useEffect(() => { setUrgenciasCambiadas({}); }, [data]);
+  const urgenciaDe = (em) => urgenciasCambiadas[em.id] ?? em.nivel_urgencia;
+  const cambiarUrgencia = async (em, nivel) => {
+    try {
+      await emergenciasService.cambiarUrgencia(em.id, nivel);
+      setUrgenciasCambiadas(u => ({ ...u, [em.id]: nivel }));
+      toast.success(`Estado interno: ${etiquetaUrgencia(nivel)}`);
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'No se pudo cambiar el estado interno');
+      throw err;
+    }
+  };
 
   useEffect(() => {
     Promise.all([clientesService.list(), ascensoresService.list(), tecnicosService.list()])
@@ -92,12 +119,9 @@ export default function Emergencias() {
   };
 
   const abrirEditar = (em) => {
-    if (esEmergenciaCerrada(em.estado_emergencia)) {
-      toast.error('La emergencia ya está cerrada y no se puede editar.');
-      return;
-    }
-    if (em.servicio && !esServicioEditable(em.servicio.estado_servicio)) {
-      toast.error(`El servicio asociado está en "${em.servicio.estado_servicio}" y no admite cambios.`);
+    // Atendida, finalizada o cerrada también se edita; cancelada, no.
+    if (!esEmergenciaEditable(em.estado_emergencia)) {
+      toast.error('La emergencia está cancelada y no se puede editar.');
       return;
     }
     setEditando(em.id);
@@ -105,7 +129,7 @@ export default function Emergencias() {
       id_cliente: String(em.id_cliente || ''),
       id_ascensor: String(em.id_ascensor || ''),
       motivo: em.motivo || '',
-      nivel_urgencia: em.nivel_urgencia || 'alta',
+      nivel_urgencia: urgenciaDe(em) || URGENCIA_INICIAL.emergencia,
       tramos: tramosDeServicio(em.servicio),
       hora_programada: em.servicio?.hora_programada || '',
       fecha_estimada_entrega: em.servicio?.fecha_estimada_entrega ? String(em.servicio.fecha_estimada_entrega).slice(0, 10) : '',
@@ -233,8 +257,8 @@ export default function Emergencias() {
           </select>
           <select className="select" value={filtros.nivel_urgencia}
             onChange={e => setFiltros(f => ({ ...f, nivel_urgencia: e.target.value }))}>
-            <option value="">Todas las urgencias</option>
-            {NIVELES_URGENCIA.map(n => <option key={n} value={n}>{n}</option>)}
+            <option value="">Todos los estados internos</option>
+            {URGENCIAS.map(u => <option key={u.codigo} value={u.codigo}>{u.etiqueta}</option>)}
           </select>
           <FiltrosEjecucionTecnico filtros={filtros} setFiltros={setFiltros} />
         </div>
@@ -253,6 +277,7 @@ export default function Emergencias() {
                 <ThOrden campo="programada" orden={orden}>Fecha programada</ThOrden>
                 <ThOrden campo="estimada" orden={orden}>Fecha estimada término</ThOrden>
                 <ThOrden campo="estado" orden={orden}>Estado</ThOrden>
+                <ThOrden campo="urgencia" orden={orden}>Estado interno</ThOrden>
                 <ThOrden campo="servicio" orden={orden}>Servicio</ThOrden>
                 <ThOrden campo="tecnico" orden={orden}>Técnico</ThOrden>
                 <ThOrden campo="adjuntos" orden={orden}>Adjuntos</ThOrden>
@@ -260,9 +285,7 @@ export default function Emergencias() {
               </tr></thead>
               <tbody className="divide-y divide-slate-100">
                 {data.map(e => {
-                  const editable = puedeEditar
-                    && !esEmergenciaCerrada(e.estado_emergencia)
-                    && (!e.servicio || esServicioEditable(e.servicio.estado_servicio));
+                  const editable = puedeEditar && esEmergenciaEditable(e.estado_emergencia);
                   // Cotizable (cobro sobre servicio existente): solo admin, con el
                   // servicio ya finalizado y aún no ligado a una cotización.
                   const cotizable = (esSuperAdmin || esAdmin)
@@ -277,6 +300,11 @@ export default function Emergencias() {
                     <td className="table-td text-xs" title={etiquetaProgramacion(e.servicio).detalle}>{etiquetaProgramacion(e.servicio).texto}</td>
                     <td className="table-td text-xs">{e.servicio?.fecha_estimada_entrega ? formatFecha(e.servicio.fecha_estimada_entrega) : '—'}</td>
                     <td className="table-td"><span className={badgeEstado(e.estado_emergencia)}>{e.estado_emergencia}</span></td>
+                    <td className="table-td">
+                      {/* Informativa: se cambia aquí en cualquier estado. */}
+                      <SelectorUrgencia modulo="emergencia" valor={urgenciaDe(e)}
+                        puedeCambiar={puedeEditar} onCambiar={nivel => cambiarUrgencia(e, nivel)} />
+                    </td>
                     <td className="table-td">
                       {e.servicio
                         ? (
@@ -323,13 +351,16 @@ export default function Emergencias() {
                           <button type="button" onClick={() => abrirEditar(e)} className="text-brand-700 text-xs hover:underline">Editar</button>
                         </>
                       )}
+                      {/* Historial: quién cambió qué y cuándo. Lo ve todo el que ve la fila. */}
+                      {(e.servicio || editable) && <span className="text-slate-300 mx-1.5">·</span>}
+                      <button type="button" onClick={() => setHistorialDe(e)} className="text-brand-700 text-xs hover:underline"
+                        title="Ver quién cambió qué y cuándo">Historial</button>
                       {puedeEliminar && (
                         <>
-                          {(e.servicio || editable) && <span className="text-slate-300 mx-1.5">·</span>}
+                          <span className="text-slate-300 mx-1.5">·</span>
                           <button type="button" onClick={() => setAEliminar(e)} className="text-rose-600 text-xs hover:underline">Eliminar</button>
                         </>
                       )}
-                      {!e.servicio && !editable && !puedeEliminar && <span className="text-slate-400 text-xs">—</span>}
                     </td>
                   </tr>
                   );
@@ -343,9 +374,7 @@ export default function Emergencias() {
               conserva el contador de adjuntos y todas las acciones. */}
           <ListaMovil>
             {data.map(e => {
-              const editable = puedeEditar
-                && !esEmergenciaCerrada(e.estado_emergencia)
-                && (!e.servicio || esServicioEditable(e.servicio.estado_servicio));
+              const editable = puedeEditar && esEmergenciaEditable(e.estado_emergencia);
               const cotizable = (esSuperAdmin || esAdmin)
                 && e.servicio
                 && estaServicioFinalizado(e.servicio.estado_servicio)
@@ -361,7 +390,18 @@ export default function Emergencias() {
                   titulo={e.motivo}
                   subtitulo={[nombreEdificio(e.ascensor?.edificio) || nombreCliente(e.cliente), e.ascensor?.codigo].filter(Boolean).join(' · ')}
                   badge={<span className={badgeEstado(e.estado_emergencia)}>{e.estado_emergencia}</span>}
-                  chips={adjuntos > 0 ? <span className="badge-blue text-[10px]">📎 {adjuntos} adjunto{adjuntos > 1 ? 's' : ''}</span> : null}
+                  chips={
+                    <>
+                      {/* Quien la puede cambiar tiene el selector entre las acciones
+                          (dentro del enlace de la fila no se podría tocar). */}
+                      {!puedeEditar && urgenciaDe(e) && (
+                        <span className={`${badgeUrgencia(urgenciaDe(e))} text-[10px]`}>
+                          {etiquetaUrgencia(urgenciaDe(e))}{esUrgenciaAnterior('emergencia', urgenciaDe(e)) && ' (anterior)'}
+                        </span>
+                      )}
+                      {adjuntos > 0 && <span className="badge-blue text-[10px]">📎 {adjuntos} adjunto{adjuntos > 1 ? 's' : ''}</span>}
+                    </>
+                  }
                   datos={[
                     ['Reportada', formatFechaHora(e.fecha_reporte)],
                     ['Programada', etiquetaProgramacion(e.servicio).texto],
@@ -371,10 +411,15 @@ export default function Emergencias() {
                   ]}
                   acciones={
                     <>
+                      {puedeEditar && (
+                        <SelectorUrgencia modulo="emergencia" valor={urgenciaDe(e)}
+                          puedeCambiar onCambiar={nivel => cambiarUrgencia(e, nivel)} />
+                      )}
                       {e.servicio && <AccionFila to={`/servicios/${e.servicio.id}`}>Ver detalle</AccionFila>}
                       <AccionFila onClick={() => setAdjuntosDe(e)}>📎 Adjuntos ({adjuntos})</AccionFila>
                       {cotizable && <AccionFila to={`/cotizaciones?nuevo=1&emergencia=${e.id}`}>Cotizar</AccionFila>}
                       {editable && <AccionFila onClick={() => abrirEditar(e)}>Editar</AccionFila>}
+                      <AccionFila onClick={() => setHistorialDe(e)}>Historial</AccionFila>
                       {puedeEliminar && <AccionFila tono="rose" onClick={() => setAEliminar(e)}>Eliminar</AccionFila>}
                     </>
                   }
@@ -392,6 +437,10 @@ export default function Emergencias() {
 
       <Modal open={open} onClose={cerrarModal} title={editando ? 'Editar emergencia' : 'Nueva emergencia'} size="xl"
         footer={<>
+          {editando && (
+            <BotonHistorial className="mr-auto" titulo="Emergencia"
+              cargar={() => emergenciasService.historial(editando)} />
+          )}
           <button type="button" className="btn-secondary" onClick={cerrarModal} disabled={guardando}>Cancelar</button>
           <button type="submit" form={FORM_ID} className="btn-danger" disabled={guardando}>
             {guardando
@@ -403,7 +452,7 @@ export default function Emergencias() {
           <form id={FORM_ID} onSubmit={guardar} className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             {editando && (
               <div className="sm:col-span-2 rounded-lg border border-amber-200 bg-amber-50 text-amber-900 text-xs p-3">
-                Editar aquí sincroniza también el servicio vinculado (cliente, ascensor, prioridad y descripción). Los técnicos y el dato económico se gestionan desde el servicio.
+                Editar aquí sincroniza también el servicio vinculado (cliente, ascensor y descripción). Se puede editar aunque la emergencia ya esté atendida: cada cambio queda registrado en el Historial. Los técnicos y el dato económico se gestionan desde el servicio.
               </div>
             )}
             <div>
@@ -424,7 +473,17 @@ export default function Emergencias() {
               </select>
             </div>
             <div className="sm:col-span-2"><label className="label">Motivo *</label><textarea className="textarea" required rows="2" value={form.motivo} onChange={e => setForm(f => ({ ...f, motivo: e.target.value }))} /></div>
-            <div><label className="label">Nivel de urgencia</label><select className="select" value={form.nivel_urgencia} onChange={e => setForm(f => ({ ...f, nivel_urgencia: e.target.value }))}><option>alta</option><option>media</option><option>baja</option></select></div>
+            <div>
+              <label className="label">Estado interno</label>
+              <select className="select" value={form.nivel_urgencia} onChange={e => setForm(f => ({ ...f, nivel_urgencia: e.target.value }))}>
+                {/* Un registro anterior conserva su valor hasta que se elija uno nuevo. */}
+                {esUrgenciaAnterior('emergencia', form.nivel_urgencia) && (
+                  <option value={form.nivel_urgencia} disabled>{etiquetaUrgencia(form.nivel_urgencia)} (anterior)</option>
+                )}
+                {URGENCIAS.map(u => <option key={u.codigo} value={u.codigo}>{u.etiqueta}</option>)}
+              </select>
+              <p className="text-xs text-slate-500 mt-1">Solo informativo. También se cambia desde la lista, en cualquier momento.</p>
+            </div>
             <div className="sm:col-span-2">
               <ProgramacionDias
                 tramos={form.tramos}
@@ -545,6 +604,13 @@ export default function Emergencias() {
         puedeGestionar={puedeCrear}
         borrador={adjuntosBorrador}
         onChangeBorrador={setAdjuntosBorrador}
+      />
+
+      <HistorialCambiosModal
+        open={!!historialDe}
+        onClose={() => setHistorialDe(null)}
+        titulo={tituloHistorial(historialDe)}
+        cargar={() => emergenciasService.historial(historialDe.id)}
       />
 
       <ConfirmarEliminacion

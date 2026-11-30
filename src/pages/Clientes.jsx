@@ -19,6 +19,7 @@ import { FILTROS_ESTADO_REGISTRO, FILTRO_ESTADO_ACTIVOS } from '../utils/filtroE
 import { useClasificaciones } from '../hooks/useClasificaciones.js';
 import { areasDelCliente } from '../utils/areasCliente.js';
 
+import { usePersistentState } from '../utils/usePersistentState.js';
 const estadosContrato = (diasAviso) => [
   { value: '', label: 'Todos los contratos' },
   { value: 'vigente', label: 'Vigentes' },
@@ -99,7 +100,7 @@ function Coincidencias({ cliente }) {
 export default function Clientes() {
   // `estado` (activos / eliminados / todos) solo lo aplica el backend para el
   // Super Admin; para los demás roles siempre son los activos.
-  const [filtros, setFiltros] = useState({ q: '', distrito: '', tipo_ascensor: '', clasificacion: '', estado_contrato: '', con_contrato: '', area_contrato: '', estado: FILTRO_ESTADO_ACTIVOS });
+  const [filtros, setFiltros] = usePersistentState('clientes:filtros', { q: '', distrito: '', tipo_ascensor: '', clasificacion: '', estado_contrato: '', con_contrato: '', area_contrato: '', estado: FILTRO_ESTADO_ACTIVOS });
   // Catálogo gestionable y compartido: se refresca solo si se edita.
   const clasificaciones = useClasificaciones();
   const [open, setOpen] = useState(false);
@@ -161,7 +162,7 @@ export default function Clientes() {
   const opcionesEstadoContrato = useMemo(() => estadosContrato(diasAviso), [diasAviso]);
 
   const { data, loading, total, page, pageSize, totalPages, setPage, setPageSize, recargar, orden } =
-    usePaginatedList(clientesService.paginate, filtros, { initialPageSize: 25 });
+    usePaginatedList(clientesService.paginate, filtros, { initialPageSize: 25, persistKey: 'clientes' });
 
   // Los distritos para el filtro provienen de los edificios (la ubicación vive
   // ahí ahora), no del cliente.

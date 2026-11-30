@@ -115,6 +115,34 @@ export function esCorrectivoCerrado(estado) {
   return !!estado && estado !== ESTADOS_CORRECTIVO[0];
 }
 
+// EMERGENCIAS: edición abierta. El registro de la emergencia y los registros de
+// ejecución de su servicio (evidencias, guía, OT, observaciones, checklist,
+// informe del técnico) los edita CUALQUIER rol que ve la emergencia, en
+// cualquier estado salvo cancelada; el técnico, solo si está asignado. Cada
+// edición queda en el historial. Espejo de backend/utils/registrosTecnico.js
+// (puedeEditarRegistrosEmergencia): el permiso real lo impone el servidor.
+export const ROLES_EDICION_EMERGENCIA = ['super_admin', 'admin', 'coordinador', 'contabilidad', 'tecnico'];
+
+/** ¿Se puede editar esta emergencia (fila del listado)? Solo la cancelada no. */
+export function esEmergenciaEditable(estadoEmergencia) {
+  return estadoEmergencia !== 'Cancelada';
+}
+
+/**
+ * ¿Puede `user` editar los registros de ejecución de este servicio por ser de
+ * una emergencia? `servicio` es el del detalle (trae `emergencia` y
+ * `asignaciones`).
+ */
+export function puedeEditarRegistrosEmergencia(servicio, user) {
+  if (!servicio?.emergencia || servicio.estado_servicio === 'Cancelado') return false;
+  const rol = user?.rol_codigo;
+  if (!ROLES_EDICION_EMERGENCIA.includes(rol)) return false;
+  if (rol === 'tecnico') {
+    return (servicio.asignaciones || []).some(a => a.id_tecnico === user.id_tecnico && a.estado !== 0);
+  }
+  return true;
+}
+
 export function esAtencionRapidaConvertida(estado) {
   return estado === 'convertida';
 }

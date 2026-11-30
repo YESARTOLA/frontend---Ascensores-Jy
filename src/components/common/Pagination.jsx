@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { siguienteOrden } from '../../utils/ordenTabla.js';
+import { usePersistentState } from '../../utils/usePersistentState.js';
 
 /**
  * Hook reutilizable para listas paginadas server-side.
@@ -19,17 +20,24 @@ import { siguienteOrden } from '../../utils/ordenTabla.js';
  * cortar la página (ver backend utils/paginacion.js: el controller declara qué
  * columnas admite). Cambiar el orden vuelve a la página 1.
  * `opts.ordenInicial` = { campo, dir } para arrancar ya ordenado.
+ *
+ * PERSISTENCIA: con `opts.persistKey` la página, el tamaño de página y el orden
+ * se guardan en sessionStorage (usePersistentState) para que, al volver de un
+ * detalle, el listado reaparezca exactamente donde estaba. Los filtros los
+ * persiste cada página con su propia clave. Al montar NO se vuelve a la
+ * página 1 (solo cuando los filtros cambian de verdad) y, si la página
+ * recordada ya no existe, se ajusta a la última disponible.
  */
 export function usePaginatedList(fetcher, filtros = {}, opts = {}) {
-  const { initialPageSize = 25, deps = [], ordenInicial = null } = opts;
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(initialPageSize);
+  const { initialPageSize = 25, deps = [], ordenInicial = null, persistKey = null } = opts;
+  const [page, setPage] = usePersistentState(persistKey && `${persistKey}:pagina`, 1);
+  const [pageSize, setPageSize] = usePersistentState(persistKey && `${persistKey}:tamano`, initialPageSize);
   const [data, setData] = useState([]);
   const [total, setTotal] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
   const [loading, setLoading] = useState(true);
   const [version, setVersion] = useState(0);
-  const [estadoOrden, setEstadoOrden] = useState(() => ordenInicial ?? { campo: null, dir: 'asc' });
+  const [estadoOrden, setEstadoOrden] = usePersistentState(persistKey && `${persistKey}:orden`, () => ordenInicial ?? { campo: null, dir: 'asc' });
   // Campos extra que el endpoint devuelva junto a `data` (totales, resúmenes…).
   // Se exponen tal cual para que la página los use sin una segunda llamada, y
   // así no puedan desincronizarse de los filtros con los que se calcularon.
@@ -55,6 +63,9 @@ export function usePaginatedList(fetcher, filtros = {}, opts = {}) {
           setTotal(res.total ?? res.data.length);
           setTotalPages(res.totalPages ?? 1);
           setMeta(extra);
+          // Página recordada que ya no existe (se eliminaron registros mientras
+          // el usuario estaba en un detalle): ir a la última que sí existe.
+          if (res.totalPages >= 1 && page > res.totalPages) setPage(res.totalPages);
         } else {
           setData([]); setTotal(0); setTotalPages(1); setMeta({});
         }
@@ -65,8 +76,16 @@ export function usePaginatedList(fetcher, filtros = {}, opts = {}) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [page, pageSize, filtrosKey, version, estadoOrden, ...deps]);
 
-  // Si cambian los filtros, volver a la primera página
-  useEffect(() => { setPage(1); }, [filtrosKey]);
+  // Si cambian los filtros, volver a la primera página. Se compara con los
+  // filtros anteriores: al montar, la página recordada de la visita anterior
+  // debe respetarse.
+  const filtrosPreviosRef = useRef(filtrosKey);
+  useEffect(() => {
+    if (filtrosPreviosRef.current === filtrosKey) return;
+    filtrosPreviosRef.current = filtrosKey;
+    setPage(1);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filtrosKey]);
 
   const alternar = useCallback((campo) => {
     setEstadoOrden(prev => siguienteOrden(prev, campo));

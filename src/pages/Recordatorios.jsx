@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { recordatoriosService, clientesService } from '../services';
 import PageHeader from '../components/common/PageHeader.jsx';
 import Loader from '../components/common/Loader.jsx';
@@ -19,6 +19,9 @@ import { estaServicioFinalizado } from '../utils/estadoServicio.js';
 import { useAuth } from '../features/auth/AuthContext.jsx';
 import { destinoRecordatorio, etiquetaDestinoRecordatorio } from '../utils/destinoRecordatorio.js';
 import RecordatorioFormModal, { PRIORIDADES } from '../components/recordatorios/RecordatorioFormModal.jsx';
+import HistorialPorAscensor from '../components/historial/HistorialPorAscensor.jsx';
+import FiltroAscensor, { useAscensoresHistorial } from '../components/historial/FiltroAscensor.jsx';
+import { usePersistentState, usePersistentDate } from '../utils/usePersistentState.js';
 
 // Tipos que SOLO informan que un servicio/proyecto terminó (sin acción pendiente).
 const TIPOS_AVISO_FINALIZADO = new Set(['servicio_finalizado_aviso']);
@@ -54,8 +57,61 @@ const VISTAS = [
 ];
 
 const FILTROS_INICIALES = {
-  vista: '', q: '', estado_recordatorio: 'pendiente', tipo: '', prioridad: '', id_cliente: '', desde: '', hasta: ''
+  vista: '', q: '', estado_recordatorio: 'pendiente', tipo: '', prioridad: '', id_cliente: '', id_ascensor: '', desde: '', hasta: ''
 };
+
+// Pestañas del módulo Historial. «Recordatorios» es la de siempre (a ella llevan
+// la campana y el dashboard); «Por ascensor» reúne los registros de cada ascensor.
+const PESTANAS = [
+  { value: 'recordatorios', label: 'Recordatorios' },
+  { value: 'ascensores', label: 'Por ascensor' }
+];
+
+function Pestanas({ value, onChange }) {
+  return (
+    <div className="flex flex-wrap gap-1 mb-4 border-b border-slate-200" role="tablist">
+      {PESTANAS.map(p => {
+        const activo = value === p.value;
+        return (
+          <button key={p.value} type="button" role="tab" aria-selected={activo} onClick={() => onChange(p.value)}
+            className={`px-3 py-2 text-sm font-medium border-b-2 -mb-px transition ${activo
+              ? 'border-brand-600 text-brand-700'
+              : 'border-transparent text-slate-500 hover:text-slate-700'}`}>
+            {p.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/**
+ * Módulo Historial. La pestaña sale de la URL (`?vista=ascensores`) si viene y,
+ * si no, de la última elegida (se conserva al ir y volver, como el resto de
+ * listados). Los enlaces de la campana y el dashboard piden
+ * `?vista=recordatorios` para abrir siempre la bandeja.
+ */
+export default function Recordatorios() {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [guardada, setGuardada] = usePersistentState('historial:pestana', 'recordatorios');
+  const deUrl = searchParams.get('vista');
+  const pestana = PESTANAS.some(p => p.value === deUrl) ? deUrl : guardada;
+  // Lo pedido por URL pasa a ser la pestaña recordada.
+  useEffect(() => { if (pestana !== guardada) setGuardada(pestana); }, [pestana, guardada, setGuardada]);
+  const cambiar = (v) => {
+    setGuardada(v);
+    const sp = new URLSearchParams(searchParams);
+    sp.set('vista', v);
+    setSearchParams(sp, { replace: true });
+  };
+  // Ascensores del filtro y tipos visibles: se cargan una vez para las dos pestañas.
+  const { ascensores, tipos } = useAscensoresHistorial();
+  const pestanas = <Pestanas value={pestana} onChange={cambiar} />;
+
+  return pestana === 'ascensores'
+    ? <HistorialPorAscensor pestanas={pestanas} ascensores={ascensores} tipos={tipos} />
+    : <BandejaRecordatorios pestanas={pestanas} ascensores={ascensores} />;
+}
 
 function badgeTipo(tipo) {
   if (!tipo) return null;
@@ -87,11 +143,11 @@ function avisoPlazo(r, hoy) {
   return null;
 }
 
-export default function Recordatorios() {
+function BandejaRecordatorios({ pestanas, ascensores }) {
   const { user, rol } = useAuth();
   // El filtro de Tipo solo ofrece lo que este rol puede llegar a ver.
   const tiposFiltro = useMemo(() => tiposRecordatorioVisibles(rol), [rol]);
-  const [filtros, setFiltros] = useState(FILTROS_INICIALES);
+  const [filtros, setFiltros] = usePersistentState('recordatorios:filtros', FILTROS_INICIALES);
   const [clientes, setClientes] = useState([]);
   // null = cerrado; { recordatorio } = abierto (recordatorio null → alta).
   const [modalForm, setModalForm] = useState(null);
@@ -99,11 +155,11 @@ export default function Recordatorios() {
   const enviados = filtros.vista === 'enviados';
 
   const { data, loading, total, page, pageSize, totalPages, setPage, setPageSize, recargar, orden } =
-    usePaginatedList(recordatoriosService.paginate, filtros, { initialPageSize: 25 });
+    usePaginatedList(recordatoriosService.paginate, filtros, { initialPageSize: 25, persistKey: 'recordatorios' });
 
   // Vista Tabla (por defecto) vs. vista Mes, reutilizando el calendario visual.
-  const [modoLista, setModoLista] = useState(true);
-  const [cursor, setCursor] = useState(new Date());
+  const [modoLista, setModoLista] = usePersistentState('recordatorios:modoLista', true);
+  const [cursor, setCursor] = usePersistentDate('recordatorios:mes');
   const [eventosMes, setEventosMes] = useState([]);
   const [diaSel, setDiaSel] = useState(null);
 
@@ -225,6 +281,13 @@ export default function Recordatorios() {
     return <Link to={link.to} onClick={() => marcarLeidoAlAbrir(r)} className="text-brand-700 hover:underline">{link.label}</Link>;
   };
 
+  // Ascensores a los que apunta el recordatorio (servicio, plan o emergencia).
+  const ascensoresDe = (r) => {
+    const codigos = (r.ascensores_vinculados || []).map(a => a.codigo).filter(Boolean);
+    if (codigos.length === 0) return null;
+    return <div className="text-[11px] text-slate-500 mt-0.5">Ascensor{codigos.length > 1 ? 'es' : ''}: {codigos.join(', ')}</div>;
+  };
+
   // En «Mis recordatorios», de quién viene; en «Registrados para otros», para quién es.
   const persona = (r) => {
     if (enviados) return r.usuario_destino?.nombres || '—';
@@ -258,7 +321,7 @@ export default function Recordatorios() {
       </td>
       <td className="table-td">{badgeTipo(r.tipo)}</td>
       <td className="table-td">{badgePrioridad(r.prioridad)}</td>
-      <td className="table-td text-xs">{enlaceVinculo(r)}</td>
+      <td className="table-td text-xs">{enlaceVinculo(r)}{ascensoresDe(r)}</td>
       <td className="table-td text-xs">{persona(r)}</td>
       <td className="table-td">
         <span className={BADGE_ESTADO[r.estado_recordatorio]?.cls || 'badge-gray'}>
@@ -312,6 +375,7 @@ export default function Recordatorios() {
             <button onClick={() => setModalForm({ recordatorio: null })} className="btn-primary">+ Nuevo recordatorio</button>
           </>
         } />
+      {pestanas}
 
       <PanelFiltros activos={activos} onLimpiar={() => setFiltros(FILTROS_INICIALES)}>
         <div className="p-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
@@ -362,6 +426,10 @@ export default function Recordatorios() {
               <option value="">Todos</option>
               {clientes.map(c => <option key={c.id} value={c.id}>{c.nombre}</option>)}
             </select>
+          </div>
+          <div>
+            <label className="label">Ascensor</label>
+            <FiltroAscensor ascensores={ascensores} value={filtros.id_ascensor} onChange={v => setF('id_ascensor', v)} />
           </div>
         </div>
       </PanelFiltros>

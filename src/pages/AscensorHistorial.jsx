@@ -10,6 +10,7 @@ import { useToast } from '../components/common/Toast.jsx';
 import ThOrden from '../components/common/ThOrden.jsx';
 import { useOrdenLocal } from '../hooks/useOrdenTabla.js';
 import { formatFecha, formatFechaHora, badgeEstado, formatMonto, hoyISO, nombreEdificio, nombreCliente } from '../utils/formatters.js';
+import { etiquetaUrgencia } from '../utils/urgenciaAtencion.js';
 import { generarFichaAscensorPDF } from '../utils/pdfReport.js';
 import { precioMensualDelPlan } from '../utils/planMantenimiento.js';
 import { useAuth } from '../features/auth/AuthContext.jsx';
@@ -149,7 +150,7 @@ export default function AscensorHistorial() {
               <li key={e.id} className="text-xs border-l-2 border-rose-200 pl-2">
                 <div className="text-slate-700">{e.motivo}</div>
                 <div className="text-slate-400 flex items-center justify-between mt-0.5">
-                  <span>{formatFechaHora(e.fecha_reporte)} · {e.nivel_urgencia}</span>
+                  <span>{formatFechaHora(e.fecha_reporte)}{e.nivel_urgencia && ` · ${etiquetaUrgencia(e.nivel_urgencia)}`}</span>
                   <span className={badgeEstado(e.estado_emergencia)}>{e.estado_emergencia}</span>
                 </div>
                 {e.servicio?.codigo && <span className="font-mono text-slate-500">{e.servicio.codigo}</span>}

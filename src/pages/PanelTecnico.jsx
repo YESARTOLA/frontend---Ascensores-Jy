@@ -9,6 +9,7 @@ import { badgeEstado, formatFecha, resumenAscensores, toYMDLima } from '../utils
 import { coordsDe, linkGoogleMaps } from '../utils/mapa.js';
 import { addDiasYMD, resumenProgramacion } from '../utils/programacion.js';
 
+import { usePersistentState } from '../utils/usePersistentState.js';
 /**
  * Días programados de un servicio, en 'YYYY-MM-DD'. Un trabajo puede ocupar días
  * NO corridos (10, 15 y 20): `fecha_programada` solo marca el primero, así que
@@ -32,7 +33,8 @@ export default function PanelTecnico() {
   // teléfono, cuatro listas apiladas obligaban a un scroll interminable para
   // llegar a "Pendientes", así que se navegan por pestañas.
   // `null` = aún no ha elegido nada: se abre solo el primer bloque con trabajo.
-  const [bloqueMovil, setBloqueMovil] = useState(null);
+  // Se recuerda al abrir un servicio y volver (usePersistentState).
+  const [bloqueMovil, setBloqueMovil] = usePersistentState('panel-tecnico:bloque', null);
   const { user } = useAuth();
 
   useEffect(() => {

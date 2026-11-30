@@ -14,12 +14,14 @@ import CardMetrica from '../components/common/CardMetrica.jsx';
 import FechaServicioCelda, { AYUDA_FECHA_SERVICIO, textoFechaEjecucion } from '../components/common/FechaServicioCelda.jsx';
 import FiltroMoneda, { etiquetaDeMoneda } from '../components/common/FiltroMoneda.jsx';
 import CuotasNoFacturadas from '../components/cobros/CuotasNoFacturadas.jsx';
+import Detracciones from '../components/cobros/Detracciones.jsx';
 import { useToast } from '../components/common/Toast.jsx';
 import { useMonedas } from '../hooks/useMonedas.js';
 import { badgeEstado, formatFecha, formatMonto, hoyISO } from '../utils/formatters.js';
 import { exportarExcelTabla, exportarPDFTabla } from '../utils/exportTabla.js';
 import { etiquetaMoneda, FORMATO_EXCEL } from '../utils/excelNumeros.js';
 
+import { usePersistentState, usePersistentDate } from '../utils/usePersistentState.js';
 // Opciones del filtro por tipo de servicio (el value viaja al backend).
 const TIPOS_CATEGORIA = [
   { value: 'correctivo', label: 'Correctivo' },
@@ -154,18 +156,19 @@ function estadoCuotaCalc(cu, hoyKey) {
 }
 
 export default function Cobros() {
-  const [vistaModo, setVistaModo] = useState('tabla'); // 'tabla' | 'calendario'
+  // Vista, filtros, mes, página y orden se recuerdan al abrir un cobro y volver.
+  const [vistaModo, setVistaModo] = usePersistentState('cobros:vista', 'tabla'); // 'tabla' | 'calendario' | 'no-facturadas'
   const [clientes, setClientes] = useState([]);
   const [proyectos, setProyectos] = useState([]);
   const [cuentas, setCuentas] = useState([]); // cuentas bancarias (banco + N° cuenta)
-  const [filtros, setFiltros] = useState({
+  const [filtros, setFiltros] = usePersistentState('cobros:filtros', {
     q: '', situacion_cobro: '', por_cobrar: '', tipo_categoria: '', id_cuenta_bancaria: '',
     numero_cuotas: '',
     moneda: '', monto_min: '', monto_max: '',
     aprobacion_desde: '', aprobacion_hasta: ''
   });
   // Calendario
-  const [cursor, setCursor] = useState(new Date());
+  const [cursor, setCursor] = usePersistentDate('cobros:mes');
   const [cuotasMes, setCuotasMes] = useState([]);
   const [cargandoCalendario, setCargandoCalendario] = useState(false);
   const [diaSeleccionado, setDiaSeleccionado] = useState(null);
@@ -179,7 +182,7 @@ export default function Cobros() {
   // `orden`: columna pulsada en la cabecera. Lo resuelve el backend sobre todo
   // el recorte filtrado (cobrosController → ORDENES_COBROS).
   const { data, loading, total, page, pageSize, totalPages, setPage, setPageSize, recargar, meta, orden } =
-    usePaginatedList(cobrosService.paginate, filtros, { initialPageSize: 25 });
+    usePaginatedList(cobrosService.paginate, filtros, { initialPageSize: 25, persistKey: 'cobros' });
   // Indicadores de cobranza del recorte filtrado completo (no solo de la página
   // visible). Los calcula el backend con los mismos filtros, así que se
   // recalculan solos en cada cambio de filtro.
@@ -344,7 +347,9 @@ export default function Cobros() {
           ? `${cuotasMes.length} cuota(s) este mes · S/ ${totalMes.toFixed(2)} total · S/ ${pendienteMes.toFixed(2)} pendiente`
           : vistaModo === 'no-facturadas'
             ? 'Cuotas pendientes de facturación con su fecha registrada'
-            : `${data.length} cobro(s)`}
+            : vistaModo === 'detracciones'
+              ? 'Detracción de los abonos: cuánto hay, cuánto se pagó y cuánto falta pagar'
+              : `${data.length} cobro(s)`}
         actions={
           <>
             <button
@@ -359,6 +364,11 @@ export default function Cobros() {
               onClick={() => setVistaModo('no-facturadas')}
               className={vistaModo === 'no-facturadas' ? 'btn-primary' : 'btn-secondary'}
             >Por facturar</button>
+            <button
+              onClick={() => setVistaModo('detracciones')}
+              className={vistaModo === 'detracciones' ? 'btn-primary' : 'btn-secondary'}
+              title="Detracción descontada en los abonos: pagada y por pagar"
+            >Detracciones</button>
             {/* Filtro rápido, no una vista: deja en la tabla los cobros que aún
                 tienen saldo — los mismos que cuenta la tarjeta "Pendientes a
                 cobrar" (backend: estaPorCobrar). Va en ámbar para no confundirlo
@@ -488,7 +498,9 @@ export default function Cobros() {
       )}
 
       {vistaModo === 'no-facturadas' ? (
-        <CuotasNoFacturadas clientes={clientes} proyectos={proyectos} />
+        <CuotasNoFacturadas clientes={clientes} proyectos={proyectos} persistKey="cobros:cuotas" />
+      ) : vistaModo === 'detracciones' ? (
+        <Detracciones clientes={clientes} cuentas={cuentas} />
       ) : vistaModo === 'tabla' ? (
         loading ? <div className="card"><Loader /></div> : data.length === 0 ? <div className="card"><EmptyState title="Sin cobros" /></div> : (
           <>

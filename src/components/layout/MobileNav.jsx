@@ -54,7 +54,7 @@ export default function MobileNav({ onMas }) {
   const columnas = visibles.length + (conMas ? 1 : 0);
 
   return (
-    <nav className="lg:hidden fixed bottom-0 left-0 right-0 z-30 px-3 pt-2
+    <nav data-nav-movil className="lg:hidden fixed bottom-0 left-0 right-0 z-30 px-3 pt-2
                     [padding-bottom:calc(0.5rem+env(safe-area-inset-bottom,0px))]">
       <div className="relative rounded-2xl bg-white/90 backdrop-blur-xl ring-1 ring-carbon-200/70 shadow-panel overflow-hidden">
         <div className="absolute top-0 left-0 right-0 h-px hairline-top" />

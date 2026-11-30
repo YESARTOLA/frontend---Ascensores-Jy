@@ -4,6 +4,7 @@ import Sidebar from './Sidebar.jsx';
 import Topbar from './Topbar.jsx';
 import MobileNav from './MobileNav.jsx';
 import { FilePreviewProvider } from '../common/FilePreview.jsx';
+import BarraScrollHorizontal from '../common/BarraScrollHorizontal.jsx';
 
 export default function AppLayout() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -36,6 +37,8 @@ export default function AppLayout() {
           <MobileNav onMas={() => setSidebarOpen(true)} />
         </div>
       </div>
+      {/* Barra horizontal siempre a la vista para las tablas anchas. */}
+      <BarraScrollHorizontal />
     </FilePreviewProvider>
   );
 }

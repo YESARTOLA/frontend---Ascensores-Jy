@@ -174,7 +174,7 @@ export default function Cotizaciones() {
   const [searchParams, setSearchParams] = useSearchParams();
 
   const { data, loading, total, page, pageSize, totalPages, setPage, setPageSize, recargar, orden } =
-    usePaginatedList(cotizacionesService.paginate, filtros, { initialPageSize: 25 });
+    usePaginatedList(cotizacionesService.paginate, filtros, { initialPageSize: 25, persistKey: 'cotizaciones' });
 
   // Abre modal automáticamente si llega ?nuevo=1, con preselección del lead/cliente.
   // Si además viene ?observaciones=, lo maneja el efecto de abajo (que necesita

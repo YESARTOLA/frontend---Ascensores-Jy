@@ -23,7 +23,7 @@ export default function TiposAscensor() {
   const puedeEditar = esSuperAdmin || esAdmin;
   const { filas, orden } = useOrdenLocal(data, {
     estado: t => (t.estado === 1 ? 'Activo' : 'Inactivo')
-  });
+  }, null, 'tipos-ascensor:orden');
 
   const cargar = async () => {
     setLoading(true);

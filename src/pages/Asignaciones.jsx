@@ -12,8 +12,9 @@ import { badgeEstado, codigosAscensores, resumenAscensores } from '../utils/form
 import { ESTADOS_SERVICIO_EN_GESTION } from '../utils/estadoServicio.js';
 import { etiquetaProgramacion } from '../utils/programacion.js';
 
+import { usePersistentState } from '../utils/usePersistentState.js';
 export default function Asignaciones() {
-  const [filtros, setFiltros] = useState({ estado_servicio: '', origen: '', prioridad: '', desde: '', hasta: '' });
+  const [filtros, setFiltros] = usePersistentState('asignaciones:filtros', { estado_servicio: '', origen: '', prioridad: '', desde: '', hasta: '' });
   const toast = useToast();
   const { esSuperAdmin, esAdmin, esCoordinador } = useAuth();
   const puedeGestionar = esSuperAdmin || esAdmin || esCoordinador;
@@ -31,7 +32,7 @@ export default function Asignaciones() {
     hasta: filtros.hasta
   };
   const { data, loading, total, page, pageSize, totalPages, setPage, setPageSize, recargar, orden } =
-    usePaginatedList(serviciosService.paginate, filtrosServidor, { initialPageSize: 25 });
+    usePaginatedList(serviciosService.paginate, filtrosServidor, { initialPageSize: 25, persistKey: 'asignaciones' });
   const cargar = recargar;
 
   const accion = async (id, fn, mensaje, confirmacion) => {

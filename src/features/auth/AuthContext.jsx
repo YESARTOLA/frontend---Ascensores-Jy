@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import { authService } from '../../services';
 import { tieneAcceso, tieneAccesoEdificio } from './alcance.js';
+import { limpiarEstadosPersistidos } from '../../utils/usePersistentState.js';
 
 const AuthContext = createContext(null);
 
@@ -30,6 +31,9 @@ export function AuthProvider({ children }) {
 
   const login = async (correo, contrasena) => {
     const r = await authService.login(correo, contrasena);
+    // Filtros/búsquedas recordados de los listados: cada sesión arranca limpia
+    // (otro usuario pudo haber trabajado antes en esta misma pestaña).
+    limpiarEstadosPersistidos();
     localStorage.setItem('ajy_token', r.token);
     localStorage.setItem('ajy_user', JSON.stringify(r.usuario));
     setUser(r.usuario);
@@ -38,6 +42,7 @@ export function AuthProvider({ children }) {
 
   const logout = async () => {
     try { await authService.logout(); } catch {}
+    limpiarEstadosPersistidos();
     localStorage.removeItem('ajy_token');
     localStorage.removeItem('ajy_user');
     setUser(null);

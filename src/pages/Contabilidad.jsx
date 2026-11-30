@@ -27,6 +27,7 @@ import { exportarExcelTabla, exportarPDFTabla } from '../utils/exportTabla.js';
 import { etiquetaMoneda } from '../utils/excelNumeros.js';
 import { precioMensualDelPlan } from '../utils/planMantenimiento.js';
 
+import { usePersistentState } from '../utils/usePersistentState.js';
 // `desde`/`hasta` = rango de "Fecha servicio"; `registro_*` = "Fecha registro"
 // (de la OT); `comprobante_*` = "Fecha comprobante"; `monto_min`/`monto_max` =
 // rango de la columna "Total".
@@ -316,12 +317,13 @@ const COLUMNAS_EXPORT = [
 ];
 
 export default function Contabilidad() {
-  const [filtros, setFiltros] = useState(FILTROS_INICIALES);
+  // Filtros, vista, página y orden se recuerdan al abrir un registro y volver.
+  const [filtros, setFiltros] = usePersistentState('contabilidad:filtros', FILTROS_INICIALES);
   // Vista activa: la tabla de servicios realizados o la bandeja de cuotas
   // pendientes de facturar (planes de mantenimiento y cobros en cuotas). Las dos
   // emiten contra el mismo endpoint, así que toda la facturación se hace aquí
   // sin salir del módulo.
-  const [vistaModo, setVistaModo] = useState('servicios'); // 'servicios' | 'por_facturar'
+  const [vistaModo, setVistaModo] = usePersistentState('contabilidad:vista', 'servicios'); // 'servicios' | 'por_facturar'
   // Catálogos de los filtros de la bandeja de cuotas (carga diferida: solo al
   // entrar por primera vez a esa vista).
   const [clientes, setClientes] = useState([]);
@@ -350,7 +352,7 @@ export default function Contabilidad() {
   const puedeFacturar = esSuperAdmin || esAdmin || esContabilidad;
 
   const { data, loading, total, page, pageSize, totalPages, setPage, setPageSize, recargar, meta, orden } =
-    usePaginatedList(listarRealizados, filtros, { initialPageSize: 25 });
+    usePaginatedList(listarRealizados, filtros, { initialPageSize: 25, persistKey: 'contabilidad' });
   // Las columnas de importes y la fecha de comprobante solo se ordenan para los
   // roles con finanzas: el backend ignora esas claves para el resto.
   const campoFinanzas = (campo) => (puedeVerPrecio ? campo : undefined);
@@ -684,8 +686,15 @@ export default function Contabilidad() {
                         <td className="table-td text-xs">
                           {(() => { const f = fechaComprobante(r); return f ? formatFecha(f) : <span className="text-slate-400">—</span>; })()}
                         </td>
-                        <td className="table-td">
-                          <Link to={`/servicios/${r.id_servicio}`} className="font-mono text-xs text-brand-700">{r.servicio?.codigo}</Link>
+                        {/* Código de la cotización (si la tiene; los planes no)
+                            encima del código del servicio, cada uno a su detalle. */}
+                        <td className="table-td whitespace-nowrap">
+                          {r.servicio?.cotizacion && (
+                            <Link to={`/cotizaciones/${r.servicio.cotizacion.id}`} title="Ver cotización"
+                              className="block font-mono text-[11px] text-brand-700 hover:underline">{r.servicio.cotizacion.codigo}</Link>
+                          )}
+                          <Link to={`/servicios/${r.id_servicio}`} title="Ver servicio"
+                            className="block font-mono text-xs text-brand-700 hover:underline">{r.servicio?.codigo}</Link>
                         </td>
                         <td className="table-td text-xs font-mono whitespace-nowrap">{docCliente(r)}</td>
                         <td className="table-td text-xs">{r.servicio?.cliente?.nombre || '—'}</td>
@@ -806,6 +815,7 @@ export default function Contabilidad() {
           filtrosIniciales={focoCuotas?.filtros || null}
           focoKey={focoCuotas?.key ?? null}
           onFacturaEmitida={recargar}
+          persistKey="contabilidad:cuotas"
         />
       )}
 

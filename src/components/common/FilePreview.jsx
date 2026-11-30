@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { assetUrl } from '../../services/apiClient';
 
@@ -57,6 +57,37 @@ export function descargarArchivo(archivo) {
 
 function PreviewModal({ file, onClose }) {
   const [imgZoom, setImgZoom] = useState(false);
+  const contenedorRef = useRef(null);
+  // Punto de la imagen donde se hizo clic para ampliar (fracción del ancho y
+  // alto) y dónde estaba el puntero, para dejar ese punto bajo el puntero.
+  const puntoZoomRef = useRef(null);
+
+  const alternarZoom = (e) => {
+    if (!imgZoom) {
+      const r = e.currentTarget.getBoundingClientRect();
+      puntoZoomRef.current = {
+        fx: r.width ? (e.clientX - r.left) / r.width : 0.5,
+        fy: r.height ? (e.clientY - r.top) / r.height : 0.5,
+        x: e.clientX,
+        y: e.clientY
+      };
+    }
+    setImgZoom(z => !z);
+  };
+
+  // Ya ampliada (tamaño real), desplaza la caja para que el punto del clic
+  // quede donde estaba el puntero. El navegador acota el scroll a sus límites.
+  useLayoutEffect(() => {
+    const p = puntoZoomRef.current;
+    puntoZoomRef.current = null;
+    const caja = contenedorRef.current;
+    const img = caja?.querySelector('img');
+    if (!imgZoom || !p || !caja || !img) return;
+    const rc = caja.getBoundingClientRect();
+    const ri = img.getBoundingClientRect();
+    caja.scrollLeft = (ri.left - rc.left + caja.scrollLeft + p.fx * ri.width) - (p.x - rc.left);
+    caja.scrollTop = (ri.top - rc.top + caja.scrollTop + p.fy * ri.height) - (p.y - rc.top);
+  }, [imgZoom]);
 
   useEffect(() => {
     if (!file) return;
@@ -111,16 +142,21 @@ function PreviewModal({ file, onClose }) {
       {/* Contenido.
           `pt-16` en móvil deja libre la barra de herramientas superior, que allí
           se superpone al contenido; y la caja pasa a `overflow-auto` al ampliar
-          una imagen, para poder recorrerla arrastrando (antes se salía del
-          contenedor centrado y las partes fuera de pantalla eran inalcanzables). */}
-      <div className={`relative z-0 w-full h-full max-w-[1400px] max-h-dvh flex items-center justify-center
-                       pt-16 pb-4 px-3 sm:p-12 animate-modal-in ${imgZoom ? 'overflow-auto' : ''}`}>
-        <div className={`w-full h-full flex items-center justify-center ${imgZoom ? 'min-w-min min-h-min' : ''}`}>
+          una imagen, para poder recorrerla con el scroll.
+          Ampliada, la caja que hace scroll NO centra con flex: un hijo más
+          grande que ella, centrado con items-center/justify-center, se desborda
+          por arriba y por la izquierda, y esa parte queda fuera del alcance del
+          scroll (la parte superior del documento se cortaba). El centrado lo
+          hace el hijo, que mide al menos lo que la caja y crece con la imagen. */}
+      <div ref={contenedorRef}
+           className={`relative z-0 w-full h-full max-w-[1400px] max-h-dvh
+                       pt-16 pb-4 px-3 sm:p-12 animate-modal-in ${imgZoom ? 'overflow-auto' : 'flex items-center justify-center'}`}>
+        <div className={`flex items-center justify-center ${imgZoom ? 'w-max min-w-full min-h-full' : 'w-full h-full'}`}>
           {tipo === 'imagen' && (
             <img
               src={url}
               alt={name}
-              onClick={() => setImgZoom(z => !z)}
+              onClick={alternarZoom}
               style={{ touchAction: 'pinch-zoom' }}
               className={`${imgZoom ? 'max-w-none max-h-none cursor-zoom-out' : 'max-w-full max-h-full cursor-zoom-in'} object-contain rounded-lg shadow-2xl transition-transform select-none`}
               draggable={false}

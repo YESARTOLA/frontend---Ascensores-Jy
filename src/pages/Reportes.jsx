@@ -17,7 +17,9 @@ import { prepararTablaExcel, insertarColumnaMoneda, celdaNumerica, etiquetaMoned
 import { generarReportePDF } from '../utils/pdfReport.js';
 import { esFacturado } from '../utils/estadoFactura.js';
 import { ESTADOS_EMERGENCIA, ESTADOS_CORRECTIVO } from '../utils/estadoServicio.js';
+import { opcionesUrgencia, etiquetaUrgencia, badgeUrgencia } from '../utils/urgenciaAtencion.js';
 
+import { usePersistentState } from '../utils/usePersistentState.js';
 // Categoría agrupa los reportes operativos por entidad del negocio. El selector
 // superior actúa como filtro de la lista de tabs. "todos" muestra todos.
 const CATEGORIAS = [
@@ -100,11 +102,15 @@ function fetcher(codigo, params) {
 }
 
 export default function Reportes() {
-  const [categoria, setCategoria] = useState('todos');
-  const [tab, setTab] = useState(TABS[0]);
+  // Categoría, reporte, filtros, página y orden se recuerdan al salir y volver
+  // (usePersistentState). Del reporte se guarda solo su código.
+  const [categoria, setCategoria] = usePersistentState('reportes:categoria', 'todos');
+  const [tabCodigo, setTabCodigo] = usePersistentState('reportes:tab', TABS[0].codigo);
+  const tab = TABS.find(t => t.codigo === tabCodigo) || TABS[0];
+  const setTab = (t) => setTabCodigo(t.codigo);
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
-  const [filtros, setFiltros] = useState({});
+  const [filtros, setFiltros] = usePersistentState('reportes:filtros', {});
   const [clientes, setClientes] = useState([]);
   const [tecnicos, setTecnicos] = useState([]);
   const [tipos, setTipos] = useState([]);
@@ -155,7 +161,15 @@ export default function Reportes() {
   }, [tab, JSON.stringify(filtros)]);
 
   const limpiarFiltros = () => setFiltros({});
-  useEffect(() => { limpiarFiltros(); }, [tab.codigo]);
+  // Cambiar de reporte limpia los filtros; al montar no (se respetan los
+  // recordados de la visita anterior).
+  const tabPrevioRef = useRef(tab.codigo);
+  useEffect(() => {
+    if (tabPrevioRef.current === tab.codigo) return;
+    tabPrevioRef.current = tab.codigo;
+    limpiarFiltros();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab.codigo]);
 
   // Cambiar de tab limpia los datos de inmediato para evitar un render
   // transitorio con la data del tab anterior (cada reporte tiene otro shape).
@@ -165,16 +179,23 @@ export default function Reportes() {
   // exportaciones necesitan el dataset completo (totales, top-N, series por
   // mes), así que el reporte se sigue trayendo entero y lo que se recorta es
   // solo lo que se pinta. Evita montar miles de <tr> de golpe.
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(50);
-  useEffect(() => { setPage(1); }, [tab.codigo, JSON.stringify(filtros), pageSize]);
+  const [page, setPage] = usePersistentState('reportes:pagina', 1);
+  const [pageSize, setPageSize] = usePersistentState('reportes:tamano', 50);
+  const clavePagina = JSON.stringify([tab.codigo, filtros, pageSize]);
+  const clavePaginaPreviaRef = useRef(clavePagina);
+  useEffect(() => {
+    if (clavePaginaPreviaRef.current === clavePagina) return;
+    clavePaginaPreviaRef.current = clavePagina;
+    setPage(1);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [clavePagina]);
 
   // Orden por columna (pulsando la cabecera). Cada reporte guarda el suyo, así
   // que cambiar de pestaña no arrastra el orden de otra. Se aplica al dataset
   // COMPLETO antes de cortar la página —y cambiarlo vuelve a la página 1—; la
   // analítica sigue leyendo `data` tal cual y las exportaciones salen en el
   // mismo orden que la pantalla.
-  const [ordenes, setOrdenes] = useState({});
+  const [ordenes, setOrdenes] = usePersistentState('reportes:ordenes', {});
   const estadoOrden = ordenes[tab.codigo] || SIN_ORDEN;
   const orden = useMemo(() => ({
     ...estadoOrden,
@@ -196,6 +217,11 @@ export default function Reportes() {
   const esListaPaginable = Array.isArray(data);
   const totalFilas = esListaPaginable ? data.length : 0;
   const totalPages = Math.max(1, Math.ceil(totalFilas / pageSize));
+  // Página recordada que ya no existe con los datos actuales: la última.
+  useEffect(() => {
+    if (esListaPaginable && page > totalPages) setPage(totalPages);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [esListaPaginable, totalPages]);
   const datosTabla = useMemo(() => {
     if (!esListaPaginable || exportandoTabla) return datosOrdenados;
     return datosOrdenados.slice((page - 1) * pageSize, page * pageSize);
@@ -260,7 +286,7 @@ export default function Reportes() {
     if (filtros.id_tipo_servicio) partes.push(`Tipo: ${tipos.find(t => String(t.id) === String(filtros.id_tipo_servicio))?.nombre || filtros.id_tipo_servicio}`);
     if (filtros.estado_servicio) partes.push(`Estado: ${filtros.estado_servicio}`);
     if (filtros.estado_emergencia) partes.push(`Estado emerg.: ${filtros.estado_emergencia}`);
-    if (filtros.nivel_urgencia) partes.push(`Urgencia: ${filtros.nivel_urgencia}`);
+    if (filtros.nivel_urgencia) partes.push(`${tab.codigo === 'atenciones_rapidas' ? 'Urgencia' : 'Estado interno'}: ${etiquetaUrgencia(filtros.nivel_urgencia)}`);
     if (filtros.id_cuenta_bancaria) {
       const cb = cuentasBancarias.find(c => String(c.id) === String(filtros.id_cuenta_bancaria));
       partes.push(`Cuenta: ${cb ? `${cb.banco} · ${cb.nombre}` : filtros.id_cuenta_bancaria}`);
@@ -472,10 +498,11 @@ ${analisis.length ? `<br/><div class="h">Resumen analítico</div><ul>${analisis.
             )}
             {tab.filtros.includes('nivel_urgencia') && (
               <div>
-                <label className="label">Urgencia</label>
+                {/* Emergencias y correctivos: «Estado interno»; atención rápida: urgencia. */}
+                <label className="label">{tab.codigo === 'atenciones_rapidas' ? 'Urgencia' : 'Estado interno'}</label>
                 <select className="select" value={filtros.nivel_urgencia || ''} onChange={e => setF('nivel_urgencia', e.target.value)}>
                   <option value="">Todas</option>
-                  <option>alta</option><option>media</option><option>baja</option>
+                  {(OPCIONES_URGENCIA_REPORTE[tab.codigo] || []).map(u => <option key={u.codigo} value={u.codigo}>{u.etiqueta}</option>)}
                 </select>
               </div>
             )}
@@ -621,9 +648,26 @@ const SIN_ORDEN = { campo: null, dir: 'asc' };
 /** Técnicos asignados tal como los muestra la celda. */
 const tecnicosDe = (servicio) => servicio?.asignaciones?.map(a => a.tecnico?.nombre).join(', ');
 
-// Urgencia por gravedad y no alfabética: ascendente va de baja a alta.
+// Urgencia de Atención rápida por gravedad y no alfabética: ascendente va de
+// baja a alta.
 const RANGO_URGENCIA = { baja: 1, media: 2, alta: 3 };
 const rangoUrgencia = (fila) => RANGO_URGENCIA[fila?.nivel_urgencia] ?? null;
+
+// Emergencias y correctivos tienen su propio «estado interno» informativo
+// (utils/urgenciaAtencion.js): se ordena por el orden de sus opciones y los
+// valores anteriores (alta/media/baja) van detrás.
+const rangoUrgenciaDe = (modulo) => (fila) => {
+  if (!fila?.nivel_urgencia) return null;
+  const i = opcionesUrgencia(modulo).findIndex(u => u.codigo === fila.nivel_urgencia);
+  return i >= 0 ? i : opcionesUrgencia(modulo).length;
+};
+
+// Opciones del filtro «Urgencia» según el reporte.
+const OPCIONES_URGENCIA_REPORTE = {
+  emergencias_atendidas: opcionesUrgencia('emergencia'),
+  correctivos: opcionesUrgencia('correctivo'),
+  atenciones_rapidas: ['alta', 'media', 'baja'].map(codigo => ({ codigo, etiqueta: etiquetaUrgencia(codigo) }))
+};
 
 // Reportes que no son una lista: lo que se ordena es su listado interno.
 const LISTA_INTERNA_REPORTE = {
@@ -776,7 +820,7 @@ const COLUMNAS_EMERGENCIAS = {
   cliente: 'cliente.nombre',
   ascensor: 'ascensor.codigo',
   motivo: 'motivo',
-  urgencia: rangoUrgencia,
+  urgencia: rangoUrgenciaDe('emergencia'),
   estado: 'estado_emergencia',
   servicio: 'servicio.codigo',
   tecnicos: e => tecnicosDe(e.servicio)
@@ -789,7 +833,7 @@ function TablaEmergencias({ data, orden }) {
       <thead><tr>
         <ThOrden campo="reportada" orden={orden}>Reportada</ThOrden><ThOrden campo="cliente" orden={orden}>Cliente</ThOrden>
         <ThOrden campo="ascensor" orden={orden}>Ascensor</ThOrden><ThOrden campo="motivo" orden={orden}>Motivo</ThOrden>
-        <ThOrden campo="urgencia" orden={orden}>Urgencia</ThOrden><ThOrden campo="estado" orden={orden}>Estado</ThOrden>
+        <ThOrden campo="urgencia" orden={orden}>Estado interno</ThOrden><ThOrden campo="estado" orden={orden}>Estado</ThOrden>
         <ThOrden campo="servicio" orden={orden}>Servicio</ThOrden><ThOrden campo="tecnicos" orden={orden}>Técnicos</ThOrden>
       </tr></thead>
       <tbody className="divide-y divide-slate-100">
@@ -799,7 +843,7 @@ function TablaEmergencias({ data, orden }) {
             <td className="table-td text-xs">{e.cliente?.nombre}</td>
             <td className="table-td font-mono text-xs">{e.ascensor?.codigo}</td>
             <td className="table-td text-xs max-w-xs truncate">{e.motivo}</td>
-            <td className="table-td"><span className={e.nivel_urgencia === 'alta' ? 'badge-red' : 'badge-amber'}>{e.nivel_urgencia}</span></td>
+            <td className="table-td">{e.nivel_urgencia ? <span className={badgeUrgencia(e.nivel_urgencia)}>{etiquetaUrgencia(e.nivel_urgencia)}</span> : '—'}</td>
             <td className="table-td"><span className={badgeEstado(e.estado_emergencia)}>{e.estado_emergencia}</span></td>
             <td className="table-td font-mono text-xs">{e.servicio?.codigo || '—'}</td>
             <td className="table-td text-xs">{tecnicosDe(e.servicio) || '—'}</td>
@@ -813,6 +857,7 @@ function TablaEmergencias({ data, orden }) {
 const COLUMNAS_CORRECTIVOS = {
   ...COLUMNAS_EMERGENCIAS,
   motivo: 'falla',
+  urgencia: rangoUrgenciaDe('correctivo'),
   estado: 'estado_correctivo'
 };
 
@@ -823,7 +868,7 @@ function TablaCorrectivos({ data, orden }) {
       <thead><tr>
         <ThOrden campo="reportada" orden={orden}>Reportado</ThOrden><ThOrden campo="cliente" orden={orden}>Cliente</ThOrden>
         <ThOrden campo="ascensor" orden={orden}>Ascensor</ThOrden><ThOrden campo="motivo" orden={orden}>Motivo</ThOrden>
-        <ThOrden campo="urgencia" orden={orden}>Urgencia</ThOrden><ThOrden campo="estado" orden={orden}>Estado</ThOrden>
+        <ThOrden campo="urgencia" orden={orden}>Estado interno</ThOrden><ThOrden campo="estado" orden={orden}>Estado</ThOrden>
         <ThOrden campo="servicio" orden={orden}>Servicio</ThOrden><ThOrden campo="tecnicos" orden={orden}>Técnicos</ThOrden>
       </tr></thead>
       <tbody className="divide-y divide-slate-100">
@@ -833,7 +878,7 @@ function TablaCorrectivos({ data, orden }) {
             <td className="table-td text-xs">{c.cliente?.nombre}</td>
             <td className="table-td font-mono text-xs">{c.ascensor?.codigo}</td>
             <td className="table-td text-xs max-w-xs truncate" title={c.falla}>{c.falla}</td>
-            <td className="table-td"><span className={c.nivel_urgencia === 'alta' ? 'badge-red' : 'badge-amber'}>{c.nivel_urgencia}</span></td>
+            <td className="table-td">{c.nivel_urgencia ? <span className={badgeUrgencia(c.nivel_urgencia)}>{etiquetaUrgencia(c.nivel_urgencia)}</span> : '—'}</td>
             <td className="table-td"><span className={badgeEstado(c.estado_correctivo)}>{c.estado_correctivo}</span></td>
             <td className="table-td font-mono text-xs">{c.servicio?.codigo || '—'}</td>
             <td className="table-td text-xs">{tecnicosDe(c.servicio) || '—'}</td>
@@ -1936,16 +1981,17 @@ function buildAnalitica(codigo, data, puedeVerPrecio) {
   if (codigo === 'emergencias_atendidas') {
     const total = data.length;
     const porEstado = groupCount(data, e => e.estado_emergencia || 'Sin estado');
-    const porUrg = groupCount(data, e => e.nivel_urgencia || 'Sin urgencia');
-    const alta = data.filter(e => e.nivel_urgencia === 'alta').length;
+    const porUrg = groupCount(data, e => (e.nivel_urgencia ? etiquetaUrgencia(e.nivel_urgencia) : 'Sin estado interno'));
+    const cotizadas = data.filter(e => e.nivel_urgencia === 'cotizado').length;
+    const aceptadas = data.filter(e => e.nivel_urgencia === 'aceptado').length;
     const atendidas = data.filter(e => /atend|cerrad/i.test(e.estado_emergencia || '')).length;
     const porCliente = topN(groupCount(data, e => e.cliente?.nombre || 'Sin cliente'), 1);
     return {
       pie: { title: 'Emergencias por estado', data: porEstado },
-      bar: { title: 'Por nivel de urgencia', data: porUrg },
+      bar: { title: 'Por estado interno', data: porUrg },
       analisis: [
         `Total emergencias: ${total}`,
-        `Urgencia alta: ${alta} (${pct(alta, total)}%)`,
+        `Cotizadas: ${cotizadas} (${pct(cotizadas, total)}%) · Aceptadas: ${aceptadas} (${pct(aceptadas, total)}%)`,
         `Atendidas/cerradas: ${atendidas} (${pct(atendidas, total)}%)`,
         porCliente[0] ? `Cliente con más reportes: ${porCliente[0].label} (${porCliente[0].value})` : null
       ].filter(Boolean)

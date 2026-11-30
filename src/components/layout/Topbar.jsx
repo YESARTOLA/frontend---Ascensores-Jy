@@ -191,7 +191,7 @@ export default function Topbar({ onMenu }) {
                   </div>
                 </div>
                 <div className="flex flex-col items-end gap-0.5">
-                  <Link to="/recordatorios" onClick={() => setOpenBell(false)} className="text-[11px] text-brand-700 hover:underline">Ver todos</Link>
+                  <Link to="/recordatorios?vista=recordatorios" onClick={() => setOpenBell(false)} className="text-[11px] text-brand-700 hover:underline">Ver todos</Link>
                   {contRec.no_leidos > 0 && (
                     <button onClick={handleLeerTodos} className="text-[10px] text-carbon-500 hover:text-brand-700 hover:underline">Marcar todos leídos</button>
                   )}

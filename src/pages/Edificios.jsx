@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { edificiosService } from '../services';
 import PageHeader from '../components/common/PageHeader.jsx';
@@ -16,6 +16,7 @@ import { FILTROS_ESTADO_REGISTRO, FILTRO_ESTADO_ACTIVOS } from '../utils/filtroE
 import EdificioForm, { edificioToForm } from '../components/edificios/EdificioForm.jsx';
 import ImpactoEliminacionEdificio from '../components/edificios/ImpactoEliminacionEdificio.jsx';
 
+import { usePersistentState } from '../utils/usePersistentState.js';
 /**
  * Módulo Edificios / Obras: vista global de todas las ubicaciones físicas
  * (edificios u obras) registradas, sin importar el cliente. Permite buscar,
@@ -30,16 +31,16 @@ export default function Edificios() {
   const [tipos, setTipos] = useState([]);
   const [distritos, setDistritos] = useState([]);
 
-  // Filtros
-  const [q, setQ] = useState('');
-  const [tipo, setTipo] = useState('');
-  const [distrito, setDistrito] = useState('');
-  const [servicios, setServicios] = useState('');   // '' | 'con' | 'sin'
-  const [proyectos, setProyectos] = useState('');   // '' | 'con' | 'sin'
+  // Filtros (se recuerdan al abrir un registro y volver: usePersistentState)
+  const [q, setQ] = usePersistentState('edificios:q', '');
+  const [tipo, setTipo] = usePersistentState('edificios:tipo', '');
+  const [distrito, setDistrito] = usePersistentState('edificios:distrito', '');
+  const [servicios, setServicios] = usePersistentState('edificios:servicios', '');   // '' | 'con' | 'sin'
+  const [proyectos, setProyectos] = usePersistentState('edificios:proyectos', '');   // '' | 'con' | 'sin'
 
   // Paginación (cliente)
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(25);
+  const [page, setPage] = usePersistentState('edificios:pagina', 1);
+  const [pageSize, setPageSize] = usePersistentState('edificios:tamano', 25);
 
   // Modal de edición
   const [open, setOpen] = useState(false);
@@ -51,7 +52,7 @@ export default function Edificios() {
   const [aReactivar, setAReactivar] = useState(null);
 
   // Filtro de estado (solo Super Admin), del catálogo compartido con el backend.
-  const [estadoFiltro, setEstadoFiltro] = useState(FILTRO_ESTADO_ACTIVOS);
+  const [estadoFiltro, setEstadoFiltro] = usePersistentState('edificios:estado', FILTRO_ESTADO_ACTIVOS);
 
   const toast = useToast();
   const { esSuperAdmin, esAdmin, esCoordinador } = useAuth();
@@ -102,13 +103,26 @@ export default function Edificios() {
     ascensores: ed => ed._count?.ascensores ?? 0,
     // Por las pills que muestra la celda; sin área ('—') va al final.
     area: ed => [ed.tiene_servicios && 'Servicios', ed.tiene_proyectos && 'Proyectos'].filter(Boolean).join(' ')
-  });
+  }, null, 'edificios:orden');
 
-  // Volver a la primera página cuando cambian filtros, orden o el tamaño de página.
-  useEffect(() => { setPage(1); }, [q, tipo, distrito, servicios, proyectos, pageSize, orden.campo, orden.dir]);
+  // Volver a la primera página cuando cambian filtros, orden o el tamaño de
+  // página. Al montar no: se respeta la página recordada de la visita anterior.
+  const claveFiltros = JSON.stringify([q, tipo, distrito, servicios, proyectos, pageSize, orden.campo, orden.dir]);
+  const claveFiltrosPreviaRef = useRef(claveFiltros);
+  useEffect(() => {
+    if (claveFiltrosPreviaRef.current === claveFiltros) return;
+    claveFiltrosPreviaRef.current = claveFiltros;
+    setPage(1);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [claveFiltros]);
 
   const total = filtrados.length;
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  // Página recordada que ya no existe (se eliminaron edificios): la última.
+  useEffect(() => {
+    if (!loading && page > totalPages) setPage(totalPages);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loading, totalPages]);
   const pagina = useMemo(
     () => ordenados.slice((page - 1) * pageSize, page * pageSize),
     [ordenados, page, pageSize]

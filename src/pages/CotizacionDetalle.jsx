@@ -12,6 +12,7 @@ import Loader from '../components/common/Loader.jsx';
 import Modal from '../components/common/Modal.jsx';
 import BarraProgresoCarga from '../components/common/BarraProgresoCarga.jsx';
 import useCargaArchivos from '../hooks/useCargaArchivos.js';
+import { useMonedas } from '../hooks/useMonedas.js';
 import ConfirmarEliminacion from '../components/common/ConfirmarEliminacion.jsx';
 import { useToast } from '../components/common/Toast.jsx';
 import { useAuth } from '../features/auth/AuthContext.jsx';
@@ -31,6 +32,7 @@ import { useOrdenLocal } from '../hooks/useOrdenTabla.js';
 import { MODO_IGV_MAS, modoIgvDeVersion, camposModoIgv, calcularTotalesCotizacion } from '../utils/igvCotizacion.js';
 import { SelectorModoIgv, ResumenTotales } from '../components/cotizaciones/IgvCotizacion.jsx';
 import SelectorEmpresaEmisora, { empresaPredeterminada } from '../components/cotizaciones/SelectorEmpresaEmisora.jsx';
+import { URGENCIA_INICIAL, opcionesUrgencia } from '../utils/urgenciaAtencion.js';
 
 // Etiqueta legible de cada acción auditada que puede aparecer en la línea de
 // tiempo de una cotización. Si llega una acción no mapeada se muestra tal cual.
@@ -111,6 +113,9 @@ export default function CotizacionDetalle() {
   const [observForm, setObservForm] = useState('');
   const [garantiaForm, setGarantiaForm] = useState('');
   const [cuotasForm, setCuotasForm] = useState(planCuotasDesdeServidor(null));
+  // Moneda (soles / dólares): editable mientras la cotización no haya generado
+  // servicio. No convierte importes; solo cambia la moneda en que se expresan.
+  const [monedaForm, setMonedaForm] = useState('PEN');
   const [saving, setSaving] = useState(false);
 
   // Cuentas bancarias disponibles (para el selector de PDF) + selección editada
@@ -285,6 +290,7 @@ export default function CotizacionDetalle() {
     setObservForm(versionActiva.observaciones || '');
     setGarantiaForm(versionActiva.garantia || '');
     setCuotasForm(planCuotasDesdeServidor(versionActiva));
+    setMonedaForm(versionActiva.moneda || 'PEN');
     setCuentasForm(cuentasPreseleccionadas(versionActiva, cuentas));
     setEmpresaForm(String(versionActiva.id_empresa_emisora || empresaPredeterminada(empresas)?.id || ''));
     setEditandoItems(true);
@@ -302,6 +308,7 @@ export default function CotizacionDetalle() {
     setSaving(true);
     try {
       await cotizacionesService.updateVersion(id, versionActiva.numero_version, {
+        moneda: monedaForm,
         items: itemsParaPayload(itemsForm),
         ...camposModoIgv(modoIgvForm),
         observaciones: observForm,
@@ -315,6 +322,8 @@ export default function CotizacionDetalle() {
       toast.success('Versión actualizada');
       if (versionActiva.archivo_pdf && empresaForm && Number(empresaForm) !== versionActiva.id_empresa_pdf) {
         toast.info('Cambiaste la empresa emisora: regenera el PDF para que salga con los nuevos datos.');
+      } else if (versionActiva.archivo_pdf && monedaForm !== versionActiva.moneda) {
+        toast.info('Cambiaste la moneda: regenera el PDF para que salga con la nueva moneda.');
       }
       setEditandoItems(false);
       cargar();
@@ -407,10 +416,10 @@ export default function CotizacionDetalle() {
       };
       if (modulo === 'emergencia') {
         payload.motivo = aprobarForm.motivo;
-        payload.nivel_urgencia = aprobarForm.nivel_urgencia || 'alta';
+        payload.nivel_urgencia = aprobarForm.nivel_urgencia || URGENCIA_INICIAL.emergencia;
       } else if (modulo === 'correctivo') {
         payload.falla = aprobarForm.falla;
-        payload.nivel_urgencia = aprobarForm.nivel_urgencia || 'media';
+        payload.nivel_urgencia = aprobarForm.nivel_urgencia || URGENCIA_INICIAL.correctivo;
       } else if (modulo === 'mantenimiento') {
         payload.tipo_plan = aprobarForm.tipo_plan;
         payload.frecuencia = aprobarForm.tipo_plan === 'eventual' ? null : aprobarForm.frecuencia;
@@ -727,7 +736,13 @@ export default function CotizacionDetalle() {
                 idEmpresaPdf={versionActiva.archivo_pdf ? versionActiva.id_empresa_pdf : null}
                 igvTasa={igvTasa}
                 totales={totalesEdit}
-                moneda={versionActiva.moneda}
+                moneda={monedaForm}
+                setMoneda={setMonedaForm}
+                monedaOriginal={versionActiva.moneda}
+                // Renegociación: el servicio y su cobro ya existen en la
+                // moneda original (el backend también lo rechaza).
+                monedaBloqueada={servicioGen ? servicioGen.codigo : null}
+                tienePdf={!!versionActiva.archivo_pdf}
                 onCancel={() => setEditandoItems(false)}
                 onSave={guardarItems}
                 saving={saving}
@@ -1071,13 +1086,12 @@ export default function CotizacionDetalle() {
                       onChange={e => setAprobarForm(f => ({ ...f, motivo: e.target.value }))} />
                   </div>
                   <div>
-                    <label className="label">Nivel de urgencia</label>
-                    <select className="select" value={aprobarForm.nivel_urgencia || 'alta'}
+                    <label className="label">Estado interno</label>
+                    <select className="select" value={aprobarForm.nivel_urgencia || URGENCIA_INICIAL.emergencia}
                       onChange={e => setAprobarForm(f => ({ ...f, nivel_urgencia: e.target.value }))}>
-                      <option value="alta">Alta</option>
-                      <option value="media">Media</option>
-                      <option value="baja">Baja</option>
+                      {opcionesUrgencia('emergencia').map(u => <option key={u.codigo} value={u.codigo}>{u.etiqueta}</option>)}
                     </select>
+                    <p className="text-xs text-slate-500 mt-1">Solo informativo; se puede cambiar después desde la lista.</p>
                   </div>
                 </div>
               );
@@ -1094,13 +1108,12 @@ export default function CotizacionDetalle() {
                       onChange={e => setAprobarForm(f => ({ ...f, falla: e.target.value }))} />
                   </div>
                   <div>
-                    <label className="label">Nivel de urgencia</label>
-                    <select className="select" value={aprobarForm.nivel_urgencia || 'media'}
+                    <label className="label">Estado interno</label>
+                    <select className="select" value={aprobarForm.nivel_urgencia || URGENCIA_INICIAL.correctivo}
                       onChange={e => setAprobarForm(f => ({ ...f, nivel_urgencia: e.target.value }))}>
-                      <option value="alta">Alta</option>
-                      <option value="media">Media</option>
-                      <option value="baja">Baja</option>
+                      {opcionesUrgencia('correctivo').map(u => <option key={u.codigo} value={u.codigo}>{u.etiqueta}</option>)}
                     </select>
+                    <p className="text-xs text-slate-500 mt-1">Solo informativo; se puede cambiar después desde la lista.</p>
                   </div>
                 </div>
               );
@@ -1341,11 +1354,35 @@ function ItemsView({ version, igvTasa }) {
   );
 }
 
-function ItemsEditor({ items, setItems, modoIgv, setModoIgv, observ, setObserv, garantia, setGarantia, cuotas, setCuotas, cuentas, cuentasSel, setCuentasSel, empresas, empresaSel, setEmpresaSel, empresaActual, idEmpresaPdf, igvTasa, totales, moneda, onCancel, onSave, saving }) {
+function ItemsEditor({ items, setItems, modoIgv, setModoIgv, observ, setObserv, garantia, setGarantia, cuotas, setCuotas, cuentas, cuentasSel, setCuentasSel, empresas, empresaSel, setEmpresaSel, empresaActual, idEmpresaPdf, igvTasa, totales, moneda, setMoneda, monedaOriginal, monedaBloqueada, tienePdf, onCancel, onSave, saving }) {
   const cargaFoto = useCargaArchivos();
+  const monedas = useMonedas();
+  // Mientras carga el catálogo (o si falla) se muestra al menos la vigente.
+  const opcionesMoneda = monedas.length ? monedas : [{ codigo: moneda, etiqueta: moneda }];
+  const cambioMoneda = moneda !== monedaOriginal;
 
   return (
     <div className="space-y-3">
+      <div className="max-w-xs">
+        <label className="label">Moneda</label>
+        <select className="select" value={moneda} disabled={!!monedaBloqueada}
+          onChange={e => setMoneda(e.target.value)}>
+          {opcionesMoneda.map(m => (
+            <option key={m.codigo} value={m.codigo}>{m.etiqueta}</option>
+          ))}
+        </select>
+        {monedaBloqueada ? (
+          <p className="text-[11px] text-carbon-500 mt-1">
+            No se cambia en una renegociación: el servicio {monedaBloqueada} y su cobro ya están en {monedaOriginal}.
+          </p>
+        ) : cambioMoneda && (
+          <p className="text-[11px] text-amber-700 mt-1">
+            Los precios no se convierten: se mantienen los mismos números, ahora en {moneda}. Revísalos antes de guardar
+            {tienePdf ? ' y luego regenera el PDF' : ''}.
+          </p>
+        )}
+      </div>
+
       <ItemsCotizacionEditor
         items={items}
         setItems={setItems}

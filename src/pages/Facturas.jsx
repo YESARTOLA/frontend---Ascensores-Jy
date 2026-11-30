@@ -25,6 +25,7 @@ import { etiquetaMoneda, FORMATO_EXCEL } from '../utils/excelNumeros.js';
 import CardMetricaDoble from '../components/common/CardMetricaDoble.jsx';
 import FechaServicioCelda, { AYUDA_FECHA_SERVICIO, textoRangoFecha } from '../components/common/FechaServicioCelda.jsx';
 
+import { usePersistentState } from '../utils/usePersistentState.js';
 // Mismos parámetros de fecha que Contabilidad. `desde`/`hasta` = rango de
 // "Fecha comprobante" (emisión); `servicio_*` = "Fecha servicio" (la
 // programación) y `registro_*` = "Fecha registro" (OT o aprobación del
@@ -163,7 +164,7 @@ const TD_FECHA = 'table-td text-xs !px-2';
 const EtiquetaFecha = ({ children }) => <span className="block leading-tight">Fecha<br />{children}</span>;
 
 export default function Facturas() {
-  const [filtros, setFiltros] = useState(FILTROS_INICIALES);
+  const [filtros, setFiltros] = usePersistentState('facturas:filtros', FILTROS_INICIALES);
   const [clientes, setClientes] = useState([]);
   const [exportando, setExportando] = useState(false);
   // Anulación: deja la factura como constancia y libera el servicio/cuota para
@@ -195,7 +196,7 @@ export default function Facturas() {
   // `orden`: columna pulsada en la cabecera; lo resuelve el backend sobre todo
   // el recorte filtrado (facturasController → ORDENES_FACTURAS).
   const { data, loading, total, page, pageSize, totalPages, setPage, setPageSize, recargar, meta, orden } =
-    usePaginatedList(facturasService.paginate, filtros, { initialPageSize: 25, ordenInicial: ORDEN_INICIAL });
+    usePaginatedList(facturasService.paginate, filtros, { initialPageSize: 25, ordenInicial: ORDEN_INICIAL, persistKey: 'facturas' });
   // Resumen del conjunto filtrado COMPLETO (no solo de la página visible). Lo
   // calcula el backend con el mismo `where` que la tabla y viaja junto al
   // listado, así que se recalcula solo cada vez que cambian los filtros.

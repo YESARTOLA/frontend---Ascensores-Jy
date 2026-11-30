@@ -139,10 +139,10 @@ export default function Dashboard() {
               </svg>
               <h3 className="font-semibold text-slate-800 text-sm">Recordatorios</h3>
             </div>
-            <Link to="/recordatorios" className="text-xs text-brand-700 hover:underline">Ver todos →</Link>
+            <Link to="/recordatorios?vista=recordatorios" className="text-xs text-brand-700 hover:underline">Ver todos →</Link>
           </div>
           <div className="p-4 grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <Link to="/recordatorios?estado=pendiente" className="rounded-lg bg-rose-50 border border-rose-100 p-3 hover:bg-rose-100 transition">
+            <Link to="/recordatorios?vista=recordatorios&estado=pendiente" className="rounded-lg bg-rose-50 border border-rose-100 p-3 hover:bg-rose-100 transition">
               <div className="text-[10px] uppercase tracking-wider text-rose-600 font-semibold">Vencidos</div>
               <div className="text-2xl font-bold text-rose-700">{recCont.vencidos}</div>
             </Link>

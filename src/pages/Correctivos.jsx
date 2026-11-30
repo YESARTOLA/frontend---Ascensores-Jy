@@ -23,9 +23,13 @@ import {
 } from '../utils/programacion.js';
 import { esServicioEditable, ESTADOS_CORRECTIVO, esCorrectivoCerrado } from '../utils/estadoServicio.js';
 import { actualizarFilaAsignacion, validarConsistenciaAsignaciones, tecnicosDisponiblesPara } from '../utils/asignaciones.js';
+import SelectorUrgencia from '../components/common/SelectorUrgencia.jsx';
+import { URGENCIA_INICIAL, opcionesUrgencia, esUrgenciaAnterior, etiquetaUrgencia, badgeUrgencia } from '../utils/urgenciaAtencion.js';
 
+import { usePersistentState } from '../utils/usePersistentState.js';
 const ROLES_ASIG = ['Responsable principal', 'Apoyo técnico', 'Especialista', 'Supervisor técnico'];
-const NIVELES = ['alta', 'media', 'baja'];
+// «Estado interno» (columna nivel_urgencia), informativo: Urgente · Programación · Importación (utils/urgenciaAtencion.js).
+const URGENCIAS = opcionesUrgencia('correctivo');
 const FORM_ID = 'form-correctivo';
 // `numero_ot`: N.º de orden de trabajo del servicio vinculado (la sube el
 // técnico durante la ejecución); el backend busca por coincidencia parcial.
@@ -33,7 +37,7 @@ const FILTROS_VACIOS = { q: '', numero_ot: '', estado_correctivo: '', nivel_urge
 
 const inicial = {
   id_cliente: '', id_ascensor: '', falla: '',
-  nivel_urgencia: 'media',
+  nivel_urgencia: URGENCIA_INICIAL.correctivo,
   // Días de trabajo: lista de tramos { desde, hasta }. Un día suelto es un tramo
   // con desde === hasta; un rango, uno con hasta posterior. Se pueden combinar.
   tramos: [], hora_programada: '', fecha_estimada_entrega: '',
@@ -46,7 +50,7 @@ export default function Correctivos() {
   const [clientes, setClientes] = useState([]);
   const [ascensores, setAscensores] = useState([]);
   const [tecnicos, setTecnicos] = useState([]);
-  const [filtros, setFiltros] = useState(FILTROS_VACIOS);
+  const [filtros, setFiltros] = usePersistentState('correctivos:filtros', FILTROS_VACIOS);
   const [open, setOpen] = useState(false);
   const [editando, setEditando] = useState(null);
   const [form, setForm] = useState(inicial);
@@ -67,8 +71,24 @@ export default function Correctivos() {
   const [aEliminar, setAEliminar] = useState(null);
 
   const { data, loading, total, page, pageSize, totalPages, setPage, setPageSize, recargar, orden } =
-    usePaginatedList(correctivosService.paginate, filtros, { initialPageSize: 25 });
+    usePaginatedList(correctivosService.paginate, filtros, { initialPageSize: 25, persistKey: 'correctivos' });
   const cargar = recargar;
+
+  // Urgencias cambiadas desde la tabla: se aplican sin recargar la lista y se
+  // descartan cuando llega una página nueva (que ya las trae guardadas).
+  const [urgenciasCambiadas, setUrgenciasCambiadas] = useState({});
+  useEffect(() => { setUrgenciasCambiadas({}); }, [data]);
+  const urgenciaDe = (c) => urgenciasCambiadas[c.id] ?? c.nivel_urgencia;
+  const cambiarUrgencia = async (c, nivel) => {
+    try {
+      await correctivosService.cambiarUrgencia(c.id, nivel);
+      setUrgenciasCambiadas(u => ({ ...u, [c.id]: nivel }));
+      toast.success(`Estado interno: ${etiquetaUrgencia(nivel)}`);
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'No se pudo cambiar el estado interno');
+      throw err;
+    }
+  };
 
   // Cambia la marca con/sin factura del servicio en cualquier momento (hasta que
   // exista una factura emitida; el backend rechaza si ya la hay).
@@ -130,7 +150,7 @@ export default function Correctivos() {
       id_cliente: String(c.id_cliente || ''),
       id_ascensor: String(c.id_ascensor || ''),
       falla: c.falla || '',
-      nivel_urgencia: c.nivel_urgencia || 'media',
+      nivel_urgencia: urgenciaDe(c) || URGENCIA_INICIAL.correctivo,
       tramos: tramosDeServicio(c.servicio),
       hora_programada: c.servicio?.hora_programada || '',
       fecha_estimada_entrega: c.servicio?.fecha_estimada_entrega ? String(c.servicio.fecha_estimada_entrega).slice(0, 10) : '',
@@ -253,8 +273,8 @@ export default function Correctivos() {
           </select>
           <select className="select" value={filtros.nivel_urgencia}
             onChange={e => setFiltros(f => ({ ...f, nivel_urgencia: e.target.value }))}>
-            <option value="">Todas las urgencias</option>
-            {NIVELES.map(n => <option key={n} value={n}>{n}</option>)}
+            <option value="">Todos los estados internos</option>
+            {URGENCIAS.map(u => <option key={u.codigo} value={u.codigo}>{u.etiqueta}</option>)}
           </select>
           <FiltrosEjecucionTecnico filtros={filtros} setFiltros={setFiltros} />
         </div>
@@ -275,6 +295,7 @@ export default function Correctivos() {
                   <ThOrden campo="programada" orden={orden}>Fecha programada</ThOrden>
                   <ThOrden campo="estimada" orden={orden}>Fecha estimada término</ThOrden>
                   <ThOrden campo="estado" orden={orden}>Estado</ThOrden>
+                  <ThOrden campo="urgencia" orden={orden}>Estado interno</ThOrden>
                   <ThOrden campo="servicio" orden={orden}>Servicio</ThOrden>
                   <ThOrden campo="tecnico" orden={orden}>Técnico</ThOrden>
                   <ThOrden campo="adjuntos" orden={orden}>Adjuntos</ThOrden>
@@ -297,6 +318,11 @@ export default function Correctivos() {
                     <td className="table-td text-xs" title={etiquetaProgramacion(c.servicio).detalle}>{etiquetaProgramacion(c.servicio).texto}</td>
                     <td className="table-td text-xs">{c.servicio?.fecha_estimada_entrega ? formatFecha(c.servicio.fecha_estimada_entrega) : '—'}</td>
                     <td className="table-td"><span className={badgeEstado(c.estado_correctivo)}>{c.estado_correctivo}</span></td>
+                    <td className="table-td">
+                      {/* Informativa: se cambia aquí en cualquier estado. */}
+                      <SelectorUrgencia modulo="correctivo" valor={urgenciaDe(c)}
+                        puedeCambiar={puedeEditar} onCambiar={nivel => cambiarUrgencia(c, nivel)} />
+                    </td>
                     <td className="table-td">
                       {c.servicio ? (
                         <div className="flex flex-wrap items-center gap-1.5">
@@ -379,13 +405,20 @@ export default function Correctivos() {
                 <FilaMovil
                   key={c.id}
                   to={c.servicio ? `/servicios/${c.servicio.id}` : undefined}
-                  destacado={c.nivel_urgencia === 'alta' && !esCorrectivoCerrado(c.estado_correctivo)}
+                  destacado={['urgente', 'alta'].includes(urgenciaDe(c)) && !esCorrectivoCerrado(c.estado_correctivo)}
                   codigo={c.servicio?.codigo}
                   titulo={c.falla}
                   subtitulo={[nombreEdificio(c.ascensor?.edificio) || nombreCliente(c.cliente), c.ascensor?.codigo].filter(Boolean).join(' · ')}
                   badge={<span className={badgeEstado(c.estado_correctivo)}>{c.estado_correctivo}</span>}
                   chips={
                     <>
+                      {/* Quien la puede cambiar tiene el selector entre las acciones
+                          (dentro del enlace de la fila no se podría tocar). */}
+                      {!puedeEditar && urgenciaDe(c) && (
+                        <span className={`${badgeUrgencia(urgenciaDe(c))} text-[10px]`}>
+                          {etiquetaUrgencia(urgenciaDe(c))}{esUrgenciaAnterior('correctivo', urgenciaDe(c)) && ' (anterior)'}
+                        </span>
+                      )}
                       {adjuntos > 0 && <span className="badge-blue text-[10px]">📎 {adjuntos} adjunto{adjuntos > 1 ? 's' : ''}</span>}
                       {c.servicio?.sin_cobro === 1 && <span className="badge-amber text-[10px]">Gratuito</span>}
                       {c.servicio && (
@@ -404,6 +437,10 @@ export default function Correctivos() {
                   ]}
                   acciones={
                     <>
+                      {puedeEditar && (
+                        <SelectorUrgencia modulo="correctivo" valor={urgenciaDe(c)}
+                          puedeCambiar onCambiar={nivel => cambiarUrgencia(c, nivel)} />
+                      )}
                       {c.servicio && <AccionFila to={`/servicios/${c.servicio.id}`}>Ver detalle</AccionFila>}
                       <AccionFila onClick={() => setAdjuntosDe(c)}>📎 Adjuntos ({adjuntos})</AccionFila>
                       {editable && <AccionFila onClick={() => abrirEditar(c)}>Editar</AccionFila>}
@@ -446,7 +483,7 @@ export default function Correctivos() {
           <form id={FORM_ID} onSubmit={guardar} className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             {editando && (
               <div className="sm:col-span-2 rounded-lg border border-amber-200 bg-amber-50 text-amber-900 text-xs p-3">
-                Editar aquí sincroniza también el servicio vinculado (cliente, ascensor, precio, prioridad y descripción). Los técnicos se gestionan desde el servicio.
+                Editar aquí sincroniza también el servicio vinculado (cliente, ascensor, precio y descripción). Los técnicos se gestionan desde el servicio.
               </div>
             )}
             <div>
@@ -474,11 +511,16 @@ export default function Correctivos() {
                 placeholder="Detalle el problema detectado en el ascensor" />
             </div>
             <div>
-              <label className="label">Nivel de urgencia</label>
+              <label className="label">Estado interno</label>
               <select className="select" value={form.nivel_urgencia}
                 onChange={e => setForm(f => ({ ...f, nivel_urgencia: e.target.value }))}>
-                {NIVELES.map(n => <option key={n}>{n}</option>)}
+                {/* Un registro anterior conserva su valor hasta que se elija uno nuevo. */}
+                {esUrgenciaAnterior('correctivo', form.nivel_urgencia) && (
+                  <option value={form.nivel_urgencia} disabled>{etiquetaUrgencia(form.nivel_urgencia)} (anterior)</option>
+                )}
+                {URGENCIAS.map(u => <option key={u.codigo} value={u.codigo}>{u.etiqueta}</option>)}
               </select>
+              <p className="text-xs text-slate-500 mt-1">Solo informativo. También se cambia desde la lista, en cualquier momento.</p>
             </div>
             <div className="sm:col-span-2">
               <ProgramacionDias

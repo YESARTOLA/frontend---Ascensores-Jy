@@ -16,27 +16,33 @@ import { badgeEstado, formatFecha, formatMonto, codigosAscensores, resumenAscens
 import { ESTADOS_COBRO } from '../utils/estadoCobro.js';
 import { ESTADOS_FACTURACION } from '../utils/estadoFactura.js';
 import { useAuth } from '../features/auth/AuthContext.jsx';
+import { puedeEditarRegistrosEmergencia } from '../utils/estadoServicio.js';
+import BotonHistorial from '../components/common/HistorialCambios.jsx';
 
+import { usePersistentState } from '../utils/usePersistentState.js';
 const FILTROS_INICIALES = { q: '', id_cliente: '', estado_cobro: '', estado_facturacion: '', desde: '', hasta: '' };
 
 export default function ServiciosRealizados() {
   const [openDetalle, setOpenDetalle] = useState(null);
-  const [filtros, setFiltros] = useState(FILTROS_INICIALES);
+  const [filtros, setFiltros] = usePersistentState('servicios-realizados:filtros', FILTROS_INICIALES);
   const [clientes, setClientes] = useState([]);
   const toast = useToast();
-  const { puedeVerPrecio, esSuperAdmin, esAdmin, esContabilidad, esCoordinador, esTecnico } = useAuth();
+  const { user, puedeVerPrecio, esSuperAdmin, esAdmin, esContabilidad, esCoordinador, esTecnico } = useAuth();
   // Corrección del informe que dejó el técnico. Coordinación y administración
   // pueden arreglarlo hasta la revisión administrativa; el backend aplica el
   // corte real (utils/registrosTecnico.js), aquí solo se ofrece la acción.
   const [editandoNotas, setEditandoNotas] = useState(false);
   const [notasForm, setNotasForm] = useState({ observaciones_tecnicas: '', descargo_tecnico: '' });
   const [guardandoNotas, setGuardandoNotas] = useState(false);
-  const gestionaRegistros = esSuperAdmin || esAdmin || esCoordinador;
+  // En una EMERGENCIA el informe lo corrige cualquier rol que la ve, en cualquier
+  // estado (utils/estadoServicio.js → puedeEditarRegistrosEmergencia).
+  const gestionaRegistros = esSuperAdmin || esAdmin || esCoordinador
+    || puedeEditarRegistrosEmergencia(openDetalle?.servicio, user);
   const puedeRevisar = esSuperAdmin || esAdmin || esContabilidad;
   const verCobroFactura = !esTecnico;
 
   const { data, loading, total, page, pageSize, totalPages, setPage, setPageSize, recargar, orden } =
-    usePaginatedList(serviciosService.realizadosPaginate, filtros, { initialPageSize: 25 });
+    usePaginatedList(serviciosService.realizadosPaginate, filtros, { initialPageSize: 25, persistKey: 'servicios-realizados' });
   const cargar = recargar;
 
   const abrirEdicionNotas = () => {
@@ -280,17 +286,21 @@ export default function ServiciosRealizados() {
         open={!!openDetalle}
         onClose={() => { setOpenDetalle(null); setEditandoNotas(false); }}
         title={`Notas técnicas · ${openDetalle?.servicio?.codigo || ''}`}
-        footer={gestionaRegistros ? (
-          editandoNotas ? (
-            <>
-              <button className="btn-secondary" onClick={() => setEditandoNotas(false)} disabled={guardandoNotas}>Cancelar</button>
-              <button className="btn-primary" onClick={guardarNotas} disabled={guardandoNotas}>
-                {guardandoNotas ? 'Guardando…' : 'Guardar'}
-              </button>
-            </>
-          ) : (
-            <button className="btn-secondary" onClick={abrirEdicionNotas}>Editar notas</button>
-          )
+        footer={openDetalle ? (
+          <>
+            <BotonHistorial className="mr-auto" titulo="Informe del técnico"
+              cargar={() => serviciosService.historial(openDetalle.id_servicio, { seccion: 'informe' })} />
+            {gestionaRegistros && (editandoNotas ? (
+              <>
+                <button className="btn-secondary" onClick={() => setEditandoNotas(false)} disabled={guardandoNotas}>Cancelar</button>
+                <button className="btn-primary" onClick={guardarNotas} disabled={guardandoNotas}>
+                  {guardandoNotas ? 'Guardando…' : 'Guardar'}
+                </button>
+              </>
+            ) : (
+              <button className="btn-secondary" onClick={abrirEdicionNotas}>Editar notas</button>
+            ))}
+          </>
         ) : undefined}
       >
         <div className="space-y-3 text-sm">

@@ -16,13 +16,13 @@
  *      pero si la hubiera, el listado es lo más cerca que se puede llegar.
  */
 export function destinoRecordatorio(r) {
-  if (!r) return '/recordatorios';
+  if (!r) return '/recordatorios?vista=recordatorios';
   if (r.servicio?.id) return `/servicios/${r.servicio.id}`;
   if (r.emergencia?.servicio?.id) return `/servicios/${r.emergencia.servicio.id}`;
   if (r.cobro?.id) return `/cobros/${r.cobro.id}`;
   if (r.mantenimiento_plan?.id) return `/mantenimientos?plan=${r.mantenimiento_plan.id}`;
   if (r.emergencia?.id) return '/emergencias';
-  return '/recordatorios';
+  return '/recordatorios?vista=recordatorios';
 }
 
 /**

@@ -15,6 +15,7 @@ import { badgeEstado, hoyISO, nombreEdificioDeAscensores } from '../utils/format
 import { ESTADOS_SERVICIO, esServicioEditable } from '../utils/estadoServicio.js';
 import { esAscensorServiciable } from '../utils/ascensoresSeleccion.js';
 import ProgramacionDias from '../components/common/ProgramacionDias.jsx';
+import { usePersistentState } from '../utils/usePersistentState.js';
 import {
   tramoDeUnDia, tramosDeServicio, fechasDesdeTramos, payloadDias, errorDeTramos, etiquetaProgramacion
 } from '../utils/programacion.js';
@@ -149,7 +150,7 @@ export default function Servicios() {
   const [tipos, setTipos] = useState([]);
   // Módulo Proyectos: el backend filtra por tipo_registro='proyecto' (fuente de
   // verdad), nunca se mezclan servicios operativos en este listado.
-  const [filtros, setFiltros] = useState({ q: '', estado_servicio: '', tipo_registro: 'proyecto', id_tipo_servicio: '', desde: '', hasta: '' });
+  const [filtros, setFiltros] = usePersistentState('servicios:filtros', { q: '', estado_servicio: '', tipo_registro: 'proyecto', id_tipo_servicio: '', desde: '', hasta: '' });
   const [open, setOpen] = useState(false);
   const [editando, setEditando] = useState(null); // null = crear, id = editar
   const [form, setForm] = useState(inicial);
@@ -163,7 +164,7 @@ export default function Servicios() {
   const toast = useToast();
 
   const { data, loading, total, page, pageSize, totalPages, setPage, setPageSize, recargar, orden } =
-    usePaginatedList(serviciosService.paginate, filtros, { initialPageSize: 25 });
+    usePaginatedList(serviciosService.paginate, filtros, { initialPageSize: 25, persistKey: 'servicios' });
 
   useEffect(() => {
     Promise.all([clientesService.list(), ascensoresService.list(), tiposServicioService.list(), edificiosService.list()])

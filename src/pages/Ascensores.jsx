@@ -15,6 +15,7 @@ import AscensorForm, { ascensorFormInicial, ascensorToForm, ESTADOS_OPERATIVOS_A
 import ImpactoEliminacionAscensor from '../components/ascensores/ImpactoEliminacionAscensor.jsx';
 import { useClasificaciones } from '../hooks/useClasificaciones.js';
 
+import { usePersistentState } from '../utils/usePersistentState.js';
 const FILTROS_INICIALES = { q: '', id_edificio: '', tipo: '', estado_operativo: '', clasificacion: '', estado: '1' };
 
 // Registro del ascensor: activo o dado de baja (`estado` 1/0). Es distinto del
@@ -29,7 +30,7 @@ export default function Ascensores() {
   const [tipos, setTipos] = useState([]);
   const [tiposServicio, setTiposServicio] = useState([]);
   const [edificios, setEdificios] = useState([]);
-  const [filtros, setFiltros] = useState(FILTROS_INICIALES);
+  const [filtros, setFiltros] = usePersistentState('ascensores:filtros', FILTROS_INICIALES);
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState(ascensorFormInicial);
   const [editId, setEditId] = useState(null);
@@ -57,7 +58,7 @@ export default function Ascensores() {
   const puedeInactivar = esSuperAdmin || esAdmin;
 
   const { data, loading, total, page, pageSize, totalPages, setPage, setPageSize, recargar, orden } =
-    usePaginatedList(ascensoresService.paginate, filtros, { initialPageSize: 25 });
+    usePaginatedList(ascensoresService.paginate, filtros, { initialPageSize: 25, persistKey: 'ascensores' });
   useEffect(() => {
     tiposAscensorService.list().then(setTipos).catch(() => setTipos([]));
     tiposServicioService.list().then(setTiposServicio).catch(() => setTiposServicio([]));

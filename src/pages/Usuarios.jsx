@@ -9,6 +9,7 @@ import { useToast } from '../components/common/Toast.jsx';
 import { formatFecha, sanearTelefono, formatTelefono } from '../utils/formatters.js';
 import { ROLES_CON_ALCANCE, esRolConAlcanceEdificios } from '../features/auth/alcance.js';
 
+import { usePersistentState } from '../utils/usePersistentState.js';
 const inicial = { nombres: '', correo: '', contrasena: '', id_rol: '', id_tecnico: '', telefono: '', acceso_servicios: 1, acceso_proyectos: 1, acceso_edificios: 1, acceso_obras: 1 };
 
 // Área de acceso cuando el usuario tiene un ÚNICO ámbito (Servicios XOR Proyectos).
@@ -29,11 +30,11 @@ export default function Usuarios() {
   const [form, setForm] = useState(inicial);
   const [editId, setEditId] = useState(null);
   const [credenciales, setCredenciales] = useState(null); // { correo, contrasena } tras crear nuevo usuario
-  const [q, setQ] = useState('');
+  const [q, setQ] = usePersistentState('usuarios:q', '');
   const toast = useToast();
 
   const { data, loading, total, page, pageSize, totalPages, setPage, setPageSize, recargar, orden } =
-    usePaginatedList(usuariosService.paginate, { q }, { initialPageSize: 25 });
+    usePaginatedList(usuariosService.paginate, { q }, { initialPageSize: 25, persistKey: 'usuarios' });
 
   const copiar = async (texto, etiqueta) => {
     try {

@@ -8,15 +8,18 @@ import { FileLink, useFilePreview } from '../components/common/FilePreview.jsx';
 import { useToast } from '../components/common/Toast.jsx';
 import { useAuth } from '../features/auth/AuthContext.jsx';
 import { badgeEstado, formatFecha, formatFechaHora, formatMonto, hoyISO, codigosAscensores, resumenAscensores, nombreCliente } from '../utils/formatters.js';
+import { etiquetaUrgencia, badgeUrgencia } from '../utils/urgenciaAtencion.js';
 import { actualizarFilaAsignacion, validarConsistenciaAsignaciones, tecnicosDisponiblesPara } from '../utils/asignaciones.js';
 import {
   estaServicioFinalizado,
   esServicioEditable,
   expedienteCongelado,
   puedeEditarServicioCerrado,
+  puedeEditarRegistrosEmergencia,
   ESTADO_SERVICIO_EN_CURSO,
   ESTADO_SERVICIO_FINALIZADO
 } from '../utils/estadoServicio.js';
+import BotonHistorial from '../components/common/HistorialCambios.jsx';
 import { ESTADOS_GUIA, ESTADO_GUIA_OBSERVADA, ESTADO_GUIA_ADJUNTA, estadoGuiaSegunArchivo } from '../utils/estadoGuia.js';
 import ObservacionesServicioPanel from '../components/servicios/ObservacionesServicioPanel.jsx';
 import ChecklistFinalizacionPanel from '../components/servicios/ChecklistFinalizacionPanel.jsx';
@@ -429,6 +432,13 @@ export default function ServicioDetalle() {
   // (utils/registrosTecnico.js), que es quien impone el permiso.
   const esAdministracion = esSuperAdmin || esAdmin;
   const congelado = expedienteCongelado(s.estado_servicio, esAdministracion);
+  // EMERGENCIA: sus registros de ejecución (evidencias, guía, OT, observaciones,
+  // checklist) los edita cualquier rol que la ve —el técnico, si está asignado—
+  // y en cualquier estado salvo cancelada. Cada cambio queda en el «Historial»
+  // de su sección. Espejo de backend/utils/registrosTecnico.js.
+  const edicionEmergencia = puedeEditarRegistrosEmergencia(s, user);
+  // Historial de cambios de una sección del detalle (ver utils/historialCambios.js del backend).
+  const historialDe = (seccion, extra = {}) => () => serviciosService.historial(s.id, { seccion, ...extra });
   // Las entregas solo las registra Administración: también con el servicio
   // cerrado, salvo si está cancelado.
   const puedeGestionarEntregas = puedeEditarServicioCerrado(esAdministracion, s.estado_servicio);
@@ -451,17 +461,19 @@ export default function ServicioDetalle() {
   // Misma regla que las guías: coordinación/admin siempre, y el técnico
   // responsable documental del servicio. Se congela tras la revisión (salvo
   // para Administración).
-  const puedeGestionarOt = (esSuperAdmin || esAdmin || esCoordinador || esTecnicoResponsable)
-    && !congelado;
+  const puedeGestionarOt = edicionEmergencia
+    || ((esSuperAdmin || esAdmin || esCoordinador || esTecnicoResponsable) && !congelado);
   // Cierre sin guía: la deuda documental vive en la GUÍA, no en un estado aparte.
   const finalizadoSinGuia = s.estado_servicio === ESTADO_SERVICIO_FINALIZADO
     && (s.guias || []).every(g => g.estado_guia === ESTADO_GUIA_OBSERVADA || !g.id_archivo);
-  const puedeGestionarGuias = (esSuperAdmin || esAdmin || esCoordinador || esTecnicoResponsable) && !congelado;
+  const puedeGestionarGuias = edicionEmergencia
+    || ((esSuperAdmin || esAdmin || esCoordinador || esTecnicoResponsable) && !congelado);
   // Gestión del expediente que dejó el técnico (evidencias, guías,
   // observaciones, informe): coordinación corrige lo cargado en obra hasta la
   // revisión administrativa; Administración, también después. Espejo de
   // backend/utils/registrosTecnico.js.
-  const gestionaRegistrosTecnico = (esSuperAdmin || esAdmin || esCoordinador) && !congelado;
+  const gestionaRegistrosTecnico = edicionEmergencia
+    || ((esSuperAdmin || esAdmin || esCoordinador) && !congelado);
   const puedeEliminarGuia = gestionaRegistrosTecnico;
 
   // Servicios multidía: la grilla de días y la evidencia esperada por día.
@@ -1119,6 +1131,13 @@ export default function ServicioDetalle() {
           <>
             <button type="button" onClick={volver} className="btn-secondary">← Volver</button>
             {puedeEditarServicio && <button type="button" onClick={() => navigate(`/servicios?edit=${s.id}`)} className="btn-secondary">Editar</button>}
+            {/* El registro de la emergencia (motivo, ascensor, fechas…) se edita en
+                su módulo, en cualquier estado salvo cancelada. */}
+            {edicionEmergencia && s.emergencia?.id && (
+              <button type="button" onClick={() => navigate(`/emergencias?edit=${s.emergencia.id}`)} className="btn-secondary">
+                Editar emergencia
+              </button>
+            )}
             {puedeProgramar && (
               <button type="button" onClick={abrirProgramacion} className={s.fecha_programada ? 'btn-secondary' : 'btn-primary'}>
                 {s.fecha_programada ? `Reprogramar (${dias.length || s.duracion_dias || 1} día${(dias.length || s.duracion_dias || 1) > 1 ? 's' : ''})` : 'Programar días'}
@@ -1230,12 +1249,12 @@ export default function ServicioDetalle() {
                   : s.emergencia
                     ? <span className="inline-flex items-center gap-1">
                         <span className="text-slate-800 capitalize">Emergencia</span>
-                        <span className={`text-[10px] ${s.emergencia.nivel_urgencia === 'alta' ? 'badge-red' : 'badge-amber'}`}>{s.emergencia.nivel_urgencia}</span>
+                        <span className={`text-[10px] ${badgeUrgencia(s.emergencia.nivel_urgencia)}`} title="Estado interno (informativo)">{etiquetaUrgencia(s.emergencia.nivel_urgencia)}</span>
                       </span>
                     : s.correctivo
                       ? <span className="inline-flex items-center gap-1">
                           <span className="text-slate-800 capitalize">Correctivo</span>
-                          <span className={`text-[10px] ${s.correctivo.nivel_urgencia === 'alta' ? 'badge-red' : s.correctivo.nivel_urgencia === 'media' ? 'badge-amber' : 'badge-gray'}`}>{s.correctivo.nivel_urgencia}</span>
+                          <span className={`text-[10px] ${badgeUrgencia(s.correctivo.nivel_urgencia)}`} title="Estado interno (informativo)">{etiquetaUrgencia(s.correctivo.nivel_urgencia)}</span>
                         </span>
                       : <span className="capitalize">{s.origen}</span>
             } />}
@@ -1534,7 +1553,7 @@ export default function ServicioDetalle() {
                             )}
                             <span className={badgeEstado(c.estado_correctivo)}>{c.estado_correctivo}</span>
                             {c.nivel_urgencia && (
-                              <span className={`text-[10px] ${c.nivel_urgencia === 'alta' ? 'badge-red' : 'badge-amber'}`}>{c.nivel_urgencia}</span>
+                              <span className={`text-[10px] ${badgeUrgencia(c.nivel_urgencia)}`} title="Estado interno (informativo)">{etiquetaUrgencia(c.nivel_urgencia)}</span>
                             )}
                             {c.tecnicos.length > 0 && (
                               <span className="text-slate-400 truncate">· {c.tecnicos.join(', ')}</span>
@@ -1574,8 +1593,13 @@ export default function ServicioDetalle() {
           resumen={(s.guias?.length || 0) > 0
             ? <span className="badge-green">{s.guias.length}</span>
             : <span className="badge-amber">Sin guía</span>}
-          acciones={puedeGestionarGuias && (
-            <button onClick={abrirGuiaNueva} className="btn-secondary">+ Agregar guía</button>
+          acciones={(
+            <>
+              {puedeGestionarGuias && (
+                <button onClick={abrirGuiaNueva} className="btn-secondary">+ Agregar guía</button>
+              )}
+              <BotonHistorial titulo="Guía de salida" cargar={historialDe('guias')} />
+            </>
           )}>
           <div className="card-body grid sm:grid-cols-2 gap-3">
             {!s.guias?.length && <p className="text-sm text-slate-500">Aún no se ha registrado guía de salida.</p>}
@@ -1627,6 +1651,7 @@ export default function ServicioDetalle() {
           titulo="Orden de trabajo"
           cuerpo={false}
           inicialMovil={tieneOt ? 'cerrada' : 'abierta'}
+          acciones={<BotonHistorial titulo="Orden de trabajo" cargar={historialDe('ot')} />}
           resumen={tieneOt
             ? <span className="badge-green">Registrada</span>
             : <span className="badge-amber">Pendiente</span>}>
@@ -1736,7 +1761,7 @@ export default function ServicioDetalle() {
           </SeccionColapsable>
         )}
 
-        {s.estado_servicio === 'En curso' && (esSuperAdmin || esAdmin || esTecnicoResponsable) && (
+        {s.estado_servicio === 'En curso' && (esSuperAdmin || esAdmin || esTecnicoResponsable || edicionEmergencia) && (
           <ChecklistFinalizacionPanel
             idServicio={s.id}
             dias={dias}
@@ -1799,8 +1824,9 @@ export default function ServicioDetalle() {
                   )}
                 </>
               )}
-              acciones={puedeGestionar && !seleccionandoEsta && (
+              acciones={!seleccionandoEsta && (
                 <>
+                  {puedeGestionar && <>
                   <label className={`btn-secondary cursor-pointer text-xs ${subiendoEsta ? 'opacity-50 pointer-events-none' : ''}`}>
                     📷 Tomar foto
                     <input type="file" className="hidden" accept="image/*" capture="environment" onChange={e => agregarFotosMomento(e, sec.key)} />
@@ -1828,6 +1854,9 @@ export default function ServicioDetalle() {
                       🗑️ Eliminar varias
                     </button>
                   )}
+                  </>}
+                  <BotonHistorial titulo={`Evidencias · ${sec.titulo}`}
+                    cargar={historialDe('evidencias', { momento: sec.key })} />
                 </>
               )}>
               <div
@@ -1995,16 +2024,20 @@ export default function ServicioDetalle() {
         {/* Contabilidad no ve las observaciones técnicas (ni comentario ni imagen):
             solo recibe el aviso de facturación por la campana/recordatorios. */}
         {user?.rol_codigo !== 'contabilidad' && (
-          <ObservacionesServicioPanel idServicio={s.id} tecnicosAsignados={s.asignaciones} estadoServicio={s.estado_servicio} />
+          <ObservacionesServicioPanel idServicio={s.id} tecnicosAsignados={s.asignaciones} estadoServicio={s.estado_servicio}
+            edicionAbierta={edicionEmergencia} />
         )}
 
         {s.finalizacion_checklist?.archivo_pdf && (
           <SeccionColapsable
             titulo="Informe de finalización"
             acciones={
-              <FileLink archivo={s.finalizacion_checklist.archivo_pdf} className="text-brand-700 hover:underline text-sm inline-flex items-center gap-1">
-                📄 Ver / descargar PDF
-              </FileLink>
+              <>
+                <FileLink archivo={s.finalizacion_checklist.archivo_pdf} className="text-brand-700 hover:underline text-sm inline-flex items-center gap-1">
+                  📄 Ver / descargar PDF
+                </FileLink>
+                <BotonHistorial titulo="Checklist e informe" cargar={historialDe('checklist')} />
+              </>
             }>
             <p className="text-xs text-slate-500">
               Generado el {formatFechaHora(s.finalizacion_checklist.date_time_registration)} a partir del checklist de finalización.

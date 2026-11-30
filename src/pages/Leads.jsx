@@ -24,6 +24,7 @@ import LeadForm, { leadFormInicial, leadAFormulario } from '../components/leads/
 import DocumentosLeadModal from '../components/leads/DocumentosLeadModal.jsx';
 import AvisoDuplicados from '../components/leads/AvisoDuplicados.jsx';
 
+import { usePersistentState } from '../utils/usePersistentState.js';
 const inicialConvertir = { id_cliente: '', id_ascensor: '', id_tipo_servicio: '', fecha_programada: hoyISO(), hora_programada: '09:00', precio_interno: '', moneda: 'PEN', id_tecnico: '', titulo: '', descripcion: '' };
 
 // Cabecera compacta del historial: ThOrden trae el estilo de las tablas grandes
@@ -71,7 +72,7 @@ export default function Leads() {
   const [vendedores, setVendedores] = useState([]);
   const [tecnicos, setTecnicos] = useState([]);
   // Filtros de la lista (server-side): buscador libre + vendedor + ubicación.
-  const [filtros, setFiltros] = useState({ q: '', id_vendedor: '', provincia: '', codigo_ubigeo: '', buen_pagador: '', id_padre: '' });
+  const [filtros, setFiltros] = usePersistentState('leads:filtros', { q: '', id_vendedor: '', provincia: '', codigo_ubigeo: '', buen_pagador: '', id_padre: '' });
   const [open, setOpen] = useState(false);
   const [openConv, setOpenConv] = useState(null);
   const [openDescartar, setOpenDescartar] = useState(null);
@@ -130,7 +131,7 @@ export default function Leads() {
   const puedeCotizar = esSuperAdmin || esAdmin;
 
   const { data, loading, total, page, pageSize, totalPages, setPage, setPageSize, recargar, orden } =
-    usePaginatedList(leadsService.paginate, filtros, { initialPageSize: 25 });
+    usePaginatedList(leadsService.paginate, filtros, { initialPageSize: 25, persistKey: 'leads' });
   const cargar = recargar;
   useEffect(() => {
     // Cada catálogo se aplica de forma independiente: si uno falla, los demás

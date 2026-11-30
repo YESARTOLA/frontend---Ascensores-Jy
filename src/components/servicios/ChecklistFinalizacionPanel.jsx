@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { serviciosService, assetUrl } from '../../services';
 import SeccionColapsable from '../common/SeccionColapsable.jsx';
+import BotonHistorial from '../common/HistorialCambios.jsx';
 import BarraProgresoCarga from '../common/BarraProgresoCarga.jsx';
 import useCargaArchivos from '../../hooks/useCargaArchivos.js';
 import { useToast } from '../common/Toast.jsx';
@@ -202,17 +203,23 @@ export default function ChecklistFinalizacionPanel({ idServicio, dias = [], esMu
           {resumen.completo && ' ✓'}
         </span>
       }
-      acciones={esMultidia && puedeEditar && dias.length > 0 && (
-        <label className="text-xs text-slate-600 flex items-center gap-2 w-full sm:w-auto">
-          <span className="shrink-0">Día de la foto:</span>
-          <select className="input-compacto !w-auto flex-1 sm:flex-none" value={diaActivo} onChange={e => setDiaActivo(e.target.value)}>
-            {dias.map(d => <option key={d.id} value={d.id}>Día {d.orden} · {formatFecha(d.fecha)}</option>)}
-          </select>
-        </label>
+      acciones={(
+        <>
+          {esMultidia && puedeEditar && dias.length > 0 && (
+            <label className="text-xs text-slate-600 flex items-center gap-2 w-full sm:w-auto">
+              <span className="shrink-0">Día de la foto:</span>
+              <select className="input-compacto !w-auto flex-1 sm:flex-none" value={diaActivo} onChange={e => setDiaActivo(e.target.value)}>
+                {dias.map(d => <option key={d.id} value={d.id}>Día {d.orden} · {formatFecha(d.fecha)}</option>)}
+              </select>
+            </label>
+          )}
+          <BotonHistorial titulo="Checklist de finalización"
+            cargar={() => serviciosService.historial(idServicio, { seccion: 'checklist' })} />
+        </>
       )}>
       <div className="card-body space-y-4">
         {!puedeEditar && (
-          <p className="text-xs text-slate-500">Vista de solo lectura. Solo el técnico responsable de documentación puede completar este checklist.</p>
+          <p className="text-xs text-slate-500">Vista de solo lectura. Solo el técnico responsable de documentación (o, en una emergencia, cualquier rol asignado a ella) puede completar este checklist.</p>
         )}
         {grupos.map((g, gi) => (
           <div key={gi} className="space-y-2">

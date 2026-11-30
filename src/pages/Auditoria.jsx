@@ -6,10 +6,11 @@ import EmptyState from '../components/common/EmptyState.jsx';
 import Pagination, { usePaginatedList } from '../components/common/Pagination.jsx';
 import { formatFechaHora } from '../utils/formatters.js';
 
+import { usePersistentState } from '../utils/usePersistentState.js';
 export default function Auditoria() {
-  const [filtros, setFiltros] = useState({ entidad: '', accion: '' });
+  const [filtros, setFiltros] = usePersistentState('auditoria:filtros', { entidad: '', accion: '' });
   const { data, loading, total, page, pageSize, totalPages, setPage, setPageSize } =
-    usePaginatedList(auditoriaService.paginate, filtros, { initialPageSize: 50 });
+    usePaginatedList(auditoriaService.paginate, filtros, { initialPageSize: 50, persistKey: 'auditoria' });
 
   return (
     <>

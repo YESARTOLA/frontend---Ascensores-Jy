@@ -11,6 +11,12 @@ import ArchivoAdjunto from '../components/common/ArchivoAdjunto.jsx';
 import { useToast } from '../components/common/Toast.jsx';
 import BarraProgresoCarga from '../components/common/BarraProgresoCarga.jsx';
 import EditarFacturaModal from '../components/facturas/EditarFacturaModal.jsx';
+import CampoDetraccion from '../components/cobros/CampoDetraccion.jsx';
+import PagoDetraccionModal, { abonoParaDetraccion } from '../components/cobros/PagoDetraccionModal.jsx';
+import {
+  DETRACCION_VACIA, ESTADO_DETRACCION, badgeDetraccion, detraccionDeAbono, errorDetraccion,
+  formatPorcentaje, payloadDetraccion
+} from '../utils/detraccion.js';
 import { ArchivosFacturaBorrador, CeldaDocumentosFactura, ChipsDocumentos, DocumentosAdicionalesBorrador, aPayloadDocumentos, archivosComprobanteDe, documentosAdicionalesDe, idsArchivosFactura } from '../components/facturas/DocumentosFactura.jsx';
 import { CampoNumerosOperacion, ListaNumerosOperacion, limpiarNumerosOperacion } from '../components/facturas/NumerosOperacion.jsx';
 import useCargaArchivos from '../hooks/useCargaArchivos.js';
@@ -63,7 +69,9 @@ export default function CobroDetalle() {
   const [openCuotas, setOpenCuotas] = useState(false);
   const [openFactura, setOpenFactura] = useState(false);
   const [guardandoCuotas, setGuardandoCuotas] = useState(false);
-  const [abono, setAbono] = useState({ monto: '', fecha_pago: hoyISO(), metodo_pago: '', id_cuenta_bancaria: '', observaciones: '', id_archivo_comprobante: null, archivo_comprobante: null, documentos: [] });
+  const [abono, setAbono] = useState({ monto: '', fecha_pago: hoyISO(), metodo_pago: '', id_cuenta_bancaria: '', observaciones: '', id_archivo_comprobante: null, archivo_comprobante: null, documentos: [], ...DETRACCION_VACIA });
+  // Depósito de la detracción de un abono: { abono, deposito } (deposito null = nuevo).
+  const [depositoDet, setDepositoDet] = useState(null);
   const [metodosPago, setMetodosPago] = useState([]);
   const [cuentasBancarias, setCuentasBancarias] = useState([]);
   // cuotas[i].id presente = blindada (pagada/facturada). Sin id = nueva editable.
@@ -158,6 +166,8 @@ export default function CobroDetalle() {
     // «Cuenta»: por el nombre, la línea de arriba.
     cuenta: p => p.cuenta_bancaria?.nombre,
     monto: 'monto',
+    // «Detracción»: por su monto; sin detracción la celda muestra «—».
+    detraccion: p => (Number(p.monto_detraccion) > 0 ? Number(p.monto_detraccion) : null),
     // «Documentos»: cuántos chips muestra (comprobante + adicionales).
     documentos: p => ((p.archivo ? 1 : 0) + (p.documentos?.length || 0)) || null,
     notas: 'observaciones'
@@ -212,17 +222,20 @@ export default function CobroDetalle() {
     if (requiereCuenta && !abono.id_cuenta_bancaria) {
       return toast.error(`El método "${abono.metodo_pago}" requiere seleccionar una cuenta bancaria`);
     }
+    const errDet = errorDetraccion(abono, abono.monto);
+    if (errDet) return toast.error(errDet);
     try {
       // `archivo_comprobante` solo sirve para mostrar el adjunto en el modal.
-      const { archivo_comprobante, ...datosAbono } = abono;
+      const { archivo_comprobante, detraccion_manual, ...datosAbono } = abono;
       const payload = {
         ...datosAbono,
+        ...payloadDetraccion(abono),
         id_cuenta_bancaria: abono.id_cuenta_bancaria ? Number(abono.id_cuenta_bancaria) : null,
         documentos: aPayloadDocumentos(abono.documentos)
       };
       await cobrosService.registrarPago(id, payload);
       toast.success('Abono registrado'); setOpenAbono(false);
-      setAbono({ monto: '', fecha_pago: hoyISO(), metodo_pago: metodosPago[0]?.codigo || '', id_cuenta_bancaria: '', observaciones: '', id_archivo_comprobante: null, archivo_comprobante: null, documentos: [] });
+      setAbono({ monto: '', fecha_pago: hoyISO(), metodo_pago: metodosPago[0]?.codigo || '', id_cuenta_bancaria: '', observaciones: '', id_archivo_comprobante: null, archivo_comprobante: null, documentos: [], ...DETRACCION_VACIA });
       cargar();
     } catch (err) { toast.error(err.response?.data?.error || 'Error'); }
   };
@@ -240,7 +253,8 @@ export default function CobroDetalle() {
       id_archivo_comprobante: null,
       archivo_comprobante: null,
       documentos: [],
-      observaciones: ''
+      observaciones: '',
+      ...DETRACCION_VACIA
     }));
     setOpenAbono(true);
   };
@@ -319,7 +333,13 @@ export default function CobroDetalle() {
   };
 
   const cerrar = async () => {
-    if (!confirm('¿Cerrar definitivamente este cobro?')) return;
+    // Cerrar no bloquea por la detracción (es dinero del cliente que va a la
+    // cuenta de detracciones), pero se avisa para no perderla de vista.
+    const pendienteDet = Number(data.resumen_detraccion?.pendiente || 0);
+    const avisoDet = pendienteDet > 0
+      ? `\n\nAún falta pagar ${formatMonto(pendienteDet, data.moneda)} de detracción: seguirá pendiente en el control de detracciones.`
+      : '';
+    if (!confirm(`¿Cerrar definitivamente este cobro?${avisoDet}`)) return;
     try { await cobrosService.cerrar(id); toast.success('Cobro cerrado'); cargar(); }
     catch (err) { toast.error(err.response?.data?.error || 'Error'); }
   };
@@ -327,6 +347,23 @@ export default function CobroDetalle() {
   const recordar = async () => {
     try { const r = await cobrosService.recordatorio(id); window.open(r.url, '_blank'); toast.success('WhatsApp abierto'); }
     catch (err) { toast.error(err.response?.data?.error || 'Error'); }
+  };
+
+  // Detracción: abonos que la tienen (en orden de registro) y su total del cobro.
+  const abonosConDetraccion = (data.pagos || [])
+    .filter(p => Number(p.monto_detraccion) > 0)
+    .sort((a, b) => a.numero_abono - b.numero_abono);
+  const resumenDet = data.resumen_detraccion || { total: 0, pagado: 0, pendiente: 0 };
+  const abrirPagoDetraccion = (p, deposito = null) => setDepositoDet({ abono: abonoParaDetraccion(p, data), deposito });
+  const quitarPagoDetraccion = async (p, d) => {
+    if (!confirm(`¿Quitar el pago de detracción de ${formatMonto(d.monto, data.moneda)} del ${formatFecha(d.fecha_pago)} (abono #${p.numero_abono})? Ese monto volverá a quedar pendiente.`)) return;
+    try {
+      await cobrosService.eliminarPagoDetraccion(id, p.id, d.id);
+      toast.success('Pago de detracción quitado');
+      refrescar();
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'Error al quitar el pago de la detracción');
+    }
   };
 
   const facturasActivas = (data.facturas || []).filter(esFacturaActiva);
@@ -423,7 +460,10 @@ export default function CobroDetalle() {
       id_archivo_comprobante: p.id_archivo_comprobante || null,
       archivo: p.archivo || null,
       documentos: p.documentos || [],
-      observaciones: p.observaciones || ''
+      observaciones: p.observaciones || '',
+      ...detraccionDeAbono(p, data.moneda),
+      // Lo ya depositado de su detracción: no puede quedar por debajo.
+      detraccion_pagado: Number(p.detraccion?.pagado || 0)
     });
   };
 
@@ -447,6 +487,8 @@ export default function CobroDetalle() {
     if (requiereCuentaEdit && !pagoEdit.id_cuenta_bancaria) {
       return toast.error(`El método "${pagoEdit.metodo_pago}" requiere seleccionar una cuenta bancaria`);
     }
+    const errDet = errorDetraccion(pagoEdit, pagoEdit.monto, pagoEdit.detraccion_pagado);
+    if (errDet) return toast.error(errDet);
     setGuardandoPago(true);
     try {
       await cobrosService.editarPago(id, pagoEdit.id, {
@@ -456,6 +498,7 @@ export default function CobroDetalle() {
         id_cuenta_bancaria: pagoEdit.id_cuenta_bancaria ? Number(pagoEdit.id_cuenta_bancaria) : null,
         id_archivo_comprobante: pagoEdit.id_archivo_comprobante || null,
         observaciones: pagoEdit.observaciones || null,
+        ...payloadDetraccion(pagoEdit),
         documentos: aPayloadDocumentos(pagoEdit.documentos)
       });
       toast.success(`Abono #${pagoEdit.numero_abono} actualizado`);
@@ -587,6 +630,15 @@ export default function CobroDetalle() {
             <Info label="Días para próx." value={data.dias_proximo ?? '—'} />
             <Info label="Días de mora" value={<span className={data.dias_mora > 0 ? 'text-rose-700 font-semibold' : ''}>{data.dias_mora || '—'}</span>} />
             <Info label="Último abono" value={formatFecha(data.fecha_ultimo_abono)} />
+            {resumenDet.total > 0 && (
+              <>
+                <Info label="Detracción" value={<span className="font-mono">{formatMonto(resumenDet.total, data.moneda)}</span>} />
+                <Info
+                  label="Detracción por pagar"
+                  value={<span className={`font-mono ${resumenDet.pendiente > 0 ? 'text-amber-700 font-medium' : 'text-emerald-700'}`}>{formatMonto(resumenDet.pendiente, data.moneda)}</span>}
+                />
+              </>
+            )}
           </div>
         </div>
 
@@ -600,12 +652,13 @@ export default function CobroDetalle() {
                 <ThOrden campo="metodo" orden={ordenPagos}>Método</ThOrden>
                 <ThOrden campo="cuenta" orden={ordenPagos}>Cuenta</ThOrden>
                 <ThOrden campo="monto" orden={ordenPagos} className="text-right">Monto</ThOrden>
+                <ThOrden campo="detraccion" orden={ordenPagos} className="text-right">Detracción</ThOrden>
                 <ThOrden campo="documentos" orden={ordenPagos}>Documentos</ThOrden>
                 <ThOrden campo="notas" orden={ordenPagos}>Notas</ThOrden>
                 {puedeEditarPagos && <th className="table-th text-right">Acción</th>}
               </tr></thead>
               <tbody className="divide-y divide-slate-100">
-                {data.pagos?.length === 0 && <tr><td colSpan={puedeEditarPagos ? 8 : 7} className="table-td text-center text-slate-400 py-6">Sin abonos</td></tr>}
+                {data.pagos?.length === 0 && <tr><td colSpan={puedeEditarPagos ? 9 : 8} className="table-td text-center text-slate-400 py-6">Sin abonos</td></tr>}
                 {pagosOrdenados?.map(p => (
                   <tr key={p.id}>
                     <td className="table-td font-mono text-xs">{p.numero_abono}</td>
@@ -622,6 +675,26 @@ export default function CobroDetalle() {
                         : <span className="text-slate-400">—</span>}
                     </td>
                     <td className="table-td text-right font-mono text-emerald-700">{formatMonto(p.monto, data.moneda)}</td>
+                    <td className="table-td text-right text-xs whitespace-nowrap">
+                      {Number(p.monto_detraccion) > 0 ? (
+                        <div className="leading-tight space-y-0.5">
+                          <div className="font-mono text-slate-800">
+                            {formatMonto(p.monto_detraccion, data.moneda)}
+                            <span className="ml-1 font-sans text-[10px] text-slate-500">{formatPorcentaje(p.detraccion?.porcentaje)}</span>
+                          </div>
+                          <span
+                            className={`${badgeDetraccion(p.detraccion?.estado)} text-[10px]`}
+                            title={p.detraccion?.estado === ESTADO_DETRACCION.PAGADA
+                              ? 'La detracción de este abono ya se depositó'
+                              : `Falta pagar ${formatMonto(p.detraccion?.pendiente, data.moneda)} de detracción`}
+                          >
+                            {p.detraccion?.estado === ESTADO_DETRACCION.PARCIAL
+                              ? `Falta ${formatMonto(p.detraccion.pendiente, data.moneda)}`
+                              : p.detraccion?.estado}
+                          </span>
+                        </div>
+                      ) : <span className="text-slate-400">—</span>}
+                    </td>
                     <td className="table-td">
                       {p.archivo || p.documentos?.length
                         ? (
@@ -648,6 +721,92 @@ export default function CobroDetalle() {
             </table>
           </div>
         </div>
+
+        {/* Detracciones: lo que cada abono dejó en detracción, lo depositado y
+            lo que falta. Los depósitos se registran aquí o desde Gestión de
+            cobros → Detracciones (utils/detraccion.js en el backend). */}
+        {abonosConDetraccion.length > 0 && (
+          <div className="card lg:col-span-3">
+            <div className="card-header flex flex-wrap items-center justify-between gap-3">
+              <h3 className="card-title">Detracciones</h3>
+              <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-slate-600">
+                <span>Total <span className="font-mono font-semibold text-slate-800">{formatMonto(resumenDet.total, data.moneda)}</span></span>
+                <span>Pagado <span className="font-mono font-semibold text-emerald-700">{formatMonto(resumenDet.pagado, data.moneda)}</span></span>
+                <span>Por pagar <span className={`font-mono font-semibold ${resumenDet.pendiente > 0 ? 'text-amber-700' : 'text-slate-500'}`}>{formatMonto(resumenDet.pendiente, data.moneda)}</span></span>
+              </div>
+            </div>
+            <div className="overflow-x-auto scroll-thin">
+              <table className="table-base">
+                <thead><tr>
+                  <th className="table-th">Abono</th>
+                  <th className="table-th">Fecha abono</th>
+                  <th className="table-th text-right">Monto abono</th>
+                  <th className="table-th text-right">%</th>
+                  <th className="table-th text-right">Detracción</th>
+                  <th className="table-th text-right">Pagado</th>
+                  <th className="table-th text-right">Por pagar</th>
+                  <th className="table-th">Estado</th>
+                  <th className="table-th">Pagos de la detracción</th>
+                  <th className="table-th text-right">Acción</th>
+                </tr></thead>
+                <tbody className="divide-y divide-slate-100">
+                  {abonosConDetraccion.map(p => {
+                    const r = p.detraccion || {};
+                    return (
+                      <tr key={p.id} className="align-top">
+                        <td className="table-td font-mono text-xs">#{p.numero_abono}</td>
+                        <td className="table-td text-xs">{formatFecha(p.fecha_pago)}</td>
+                        <td className="table-td text-right font-mono text-xs">{formatMonto(p.monto, data.moneda)}</td>
+                        <td className="table-td text-right text-xs">{formatPorcentaje(r.porcentaje)}</td>
+                        <td className="table-td text-right font-mono">{formatMonto(r.monto, data.moneda)}</td>
+                        <td className="table-td text-right font-mono text-emerald-700">{r.pagado > 0 ? formatMonto(r.pagado, data.moneda) : <span className="text-slate-400">—</span>}</td>
+                        <td className="table-td text-right font-mono text-amber-700">{r.pendiente > 0 ? formatMonto(r.pendiente, data.moneda) : <span className="text-slate-400">—</span>}</td>
+                        <td className="table-td"><span className={badgeDetraccion(r.estado)}>{r.estado}</span></td>
+                        <td className="table-td">
+                          {p.pagos_detraccion?.length > 0 ? (
+                            <ul className="space-y-1.5 min-w-[260px]">
+                              {p.pagos_detraccion.map(d => (
+                                <li key={d.id} className="text-xs">
+                                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                                    <span className="font-mono text-emerald-700">{formatMonto(d.monto, data.moneda)}</span>
+                                    <span className="text-slate-500">{formatFecha(d.fecha_pago)}</span>
+                                    {d.numero_constancia && <span className="font-mono text-slate-600">N° {d.numero_constancia}</span>}
+                                    {d.archivo && <ChipsDocumentos comprobante={d.archivo} rotuloComprobante="Constancia" />}
+                                    {puedeEditarPagos && (
+                                      <>
+                                        <button type="button" onClick={() => abrirPagoDetraccion(p, d)} className="text-brand-700 hover:underline">Editar</button>
+                                        <button type="button" onClick={() => quitarPagoDetraccion(p, d)} className="text-rose-600 hover:underline">Quitar</button>
+                                      </>
+                                    )}
+                                  </div>
+                                  {(d.cuenta_bancaria || d.observaciones) && (
+                                    <div className="text-[11px] text-slate-500">
+                                      {[d.cuenta_bancaria && `${d.cuenta_bancaria.nombre} · ${d.cuenta_bancaria.banco}`, d.observaciones].filter(Boolean).join(' · ')}
+                                    </div>
+                                  )}
+                                </li>
+                              ))}
+                            </ul>
+                          ) : <span className="text-xs text-slate-400">Sin pagos aún</span>}
+                        </td>
+                        <td className="table-td text-right whitespace-nowrap">
+                          {r.pendiente > 0 ? (
+                            <button
+                              type="button"
+                              onClick={() => abrirPagoDetraccion(p)}
+                              className="btn-primary text-xs !py-1 !px-2.5"
+                              title={`Registrar el depósito de la detracción (falta ${formatMonto(r.pendiente, data.moneda)})`}
+                            >Registrar pago</button>
+                          ) : <span className="text-emerald-700 text-xs font-medium">✓ Pagada</span>}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
 
         {data.aprobacion_cotizacion && (data.aprobacion_cotizacion.observaciones || (data.aprobacion_cotizacion.plan_cuotas || []).some(c => c.observacion)) && (
           <div className="card lg:col-span-3">
@@ -899,6 +1058,12 @@ export default function CobroDetalle() {
         footer={<><button className="btn-secondary" onClick={() => setOpenAbono(false)}>Cancelar</button><button className="btn-primary" onClick={registrar} disabled={cargaComprobante.subiendo || cargaDocsAbono.subiendo}>Registrar</button></>}>
         <div className="space-y-4">
           <div><label className="label">Monto *</label><input type="number" step="0.01" className="input" value={abono.monto} onChange={e => setAbono(a => ({ ...a, monto: e.target.value }))} placeholder={`Saldo: ${data.saldo_pendiente}`} /></div>
+          <CampoDetraccion
+            monto={abono.monto}
+            moneda={data.moneda}
+            value={abono}
+            onChange={patch => setAbono(a => ({ ...a, ...patch }))}
+          />
           <div>
             <label className="label">Fecha real de cobro *</label>
             <input type="date" className="input" value={abono.fecha_pago} onChange={e => setAbono(a => ({ ...a, fecha_pago: e.target.value }))} />
@@ -1214,6 +1379,15 @@ export default function CobroDetalle() {
                 : 'Si cambia, se reajustan las cuotas, el saldo y el estado del cobro.'}
             </p>
           </div>
+          {pagoEdit && (
+            <CampoDetraccion
+              monto={pagoEdit.monto}
+              moneda={data.moneda}
+              value={pagoEdit}
+              onChange={patch => setPagoEdit(p => ({ ...p, ...patch }))}
+              minimo={pagoEdit.detraccion_pagado || 0}
+            />
+          )}
           <div>
             <label className="label">Fecha real de cobro *</label>
             <input
@@ -1291,6 +1465,15 @@ export default function CobroDetalle() {
           <p className="text-[11px] text-slate-500">El cambio queda registrado en la auditoría con los valores anteriores.</p>
         </div>
       </Modal>
+
+      <PagoDetraccionModal
+        open={!!depositoDet}
+        onClose={() => setDepositoDet(null)}
+        abono={depositoDet?.abono}
+        deposito={depositoDet?.deposito}
+        cuentas={cuentasBancarias}
+        onGuardado={refrescar}
+      />
 
       {/* Anular factura: no la borra (queda como constancia con estado 'Anulada')
           y deja libre el servicio o la cuota para emitir una nueva. */}
