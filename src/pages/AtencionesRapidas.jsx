@@ -5,6 +5,7 @@ import Loader from '../components/common/Loader.jsx';
 import Modal from '../components/common/Modal.jsx';
 import EmptyState from '../components/common/EmptyState.jsx';
 import Pagination, { usePaginatedList } from '../components/common/Pagination.jsx';
+import ThOrden from '../components/common/ThOrden.jsx';
 import { useToast } from '../components/common/Toast.jsx';
 import { useAuth } from '../features/auth/AuthContext.jsx';
 import ClienteAutocomplete from '../components/common/ClienteAutocomplete.jsx';
@@ -44,7 +45,7 @@ export default function AtencionesRapidas() {
   const puedeEditar = esSuperAdmin || esAdmin || esCoordinador;
 
   const [filtros, setFiltros] = useState({ q: '', estado_atencion: '', nivel_urgencia: '', id_responsable_usuario: '' });
-  const { data, loading, total, page, pageSize, totalPages, setPage, setPageSize, recargar } =
+  const { data, loading, total, page, pageSize, totalPages, setPage, setPageSize, recargar, orden } =
     usePaginatedList(atencionesRapidasService.paginate, filtros, { initialPageSize: 25 });
 
   useEffect(() => {
@@ -163,9 +164,14 @@ export default function AtencionesRapidas() {
           <div className="overflow-x-auto scroll-thin">
             <table className="table-base">
               <thead><tr>
-                <th className="table-th">Contacto</th><th className="table-th">Mensaje</th>
-                <th className="table-th">Tipo</th><th className="table-th">Responsable</th><th className="table-th">Urgencia</th>
-                <th className="table-th">Estado</th><th className="table-th">Registrada</th>
+                {/* Orden en el servidor: ORDENES_ATENCIONES en atencionesRapidasController. */}
+                <ThOrden campo="contacto" orden={orden}>Contacto</ThOrden>
+                <ThOrden campo="mensaje" orden={orden}>Mensaje</ThOrden>
+                <ThOrden campo="tipo" orden={orden}>Tipo</ThOrden>
+                <ThOrden campo="responsable" orden={orden}>Responsable</ThOrden>
+                <ThOrden campo="urgencia" orden={orden}>Urgencia</ThOrden>
+                <ThOrden campo="estado" orden={orden}>Estado</ThOrden>
+                <ThOrden campo="registrada" orden={orden}>Registrada</ThOrden>
                 <th className="table-th text-right">Acciones</th>
               </tr></thead>
               <tbody className="divide-y divide-slate-100">

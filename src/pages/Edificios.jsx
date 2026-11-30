@@ -6,6 +6,8 @@ import Loader from '../components/common/Loader.jsx';
 import Modal from '../components/common/Modal.jsx';
 import EmptyState from '../components/common/EmptyState.jsx';
 import Pagination from '../components/common/Pagination.jsx';
+import ThOrden from '../components/common/ThOrden.jsx';
+import { useOrdenLocal } from '../hooks/useOrdenTabla.js';
 import ConfirmarEliminacion from '../components/common/ConfirmarEliminacion.jsx';
 import { useToast } from '../components/common/Toast.jsx';
 import { useAuth } from '../features/auth/AuthContext.jsx';
@@ -94,14 +96,22 @@ export default function Edificios() {
     });
   }, [edificios, q, tipo, distrito, servicios, proyectos]);
 
-  // Volver a la primera página cuando cambian filtros o el tamaño de página.
-  useEffect(() => { setPage(1); }, [q, tipo, distrito, servicios, proyectos, pageSize]);
+  // Orden por columna sobre TODA la lista filtrada, antes de cortar la página.
+  const { filas: ordenados, orden } = useOrdenLocal(filtrados, {
+    cliente: 'cliente.nombre',
+    ascensores: ed => ed._count?.ascensores ?? 0,
+    // Por las pills que muestra la celda; sin área ('—') va al final.
+    area: ed => [ed.tiene_servicios && 'Servicios', ed.tiene_proyectos && 'Proyectos'].filter(Boolean).join(' ')
+  });
+
+  // Volver a la primera página cuando cambian filtros, orden o el tamaño de página.
+  useEffect(() => { setPage(1); }, [q, tipo, distrito, servicios, proyectos, pageSize, orden.campo, orden.dir]);
 
   const total = filtrados.length;
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
   const pagina = useMemo(
-    () => filtrados.slice((page - 1) * pageSize, page * pageSize),
-    [filtrados, page, pageSize]
+    () => ordenados.slice((page - 1) * pageSize, page * pageSize),
+    [ordenados, page, pageSize]
   );
 
   const abrirEditar = (ed) => { setForm(edificioToForm(ed)); setEditId(ed.id); setOpen(true); };
@@ -203,11 +213,11 @@ export default function Edificios() {
             <div className="hidden md:block overflow-x-auto scroll-thin">
               <table className="table-base">
                 <thead><tr>
-                  <th className="table-th">Nombre</th><th className="table-th">Cliente</th>
-                  <th className="table-th">Distrito</th><th className="table-th">Tipo</th>
-                  <th className="table-th">Ascensores</th>
-                  <th className="table-th">Área</th>
-                  <th className="table-th text-right">Acciones</th>
+                  <ThOrden campo="nombre" orden={orden}>Nombre</ThOrden><ThOrden campo="cliente" orden={orden}>Cliente</ThOrden>
+                  <ThOrden campo="distrito" orden={orden}>Distrito</ThOrden><ThOrden campo="tipo" orden={orden}>Tipo</ThOrden>
+                  <ThOrden campo="ascensores" orden={orden}>Ascensores</ThOrden>
+                  <ThOrden campo="area" orden={orden}>Área</ThOrden>
+                  <ThOrden className="text-right">Acciones</ThOrden>
                 </tr></thead>
                 <tbody className="divide-y divide-slate-100">
                   {pagina.map(ed => (

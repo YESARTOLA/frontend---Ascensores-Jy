@@ -163,6 +163,18 @@
     @apply px-3.5 py-3 text-left text-[10.5px] font-bold uppercase tracking-[0.10em] text-carbon-500
            bg-ivory-100/60 backdrop-blur-sm border-b border-carbon-200/60;
   }
+  /* Cabecera ordenable (ThOrden): el botón hereda la tipografía del th
+     —el preflight de Tailwind le quita el uppercase a los botones— y solo
+     oscurece al pasar el cursor o al ser la columna activa. */
+  .th-orden {
+    @apply inline-flex items-center gap-1.5 cursor-pointer select-none rounded -mx-1 px-1 -my-0.5 py-0.5
+           transition-colors hover:text-carbon-800
+           focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-300;
+    text-transform: inherit;
+    letter-spacing: inherit;
+    text-align: inherit;
+  }
+  .th-orden-activo { @apply text-carbon-900; }
   .table-td  { @apply px-3.5 py-3 text-sm text-carbon-800 align-top border-b border-carbon-100/60; }
   .table-row-hover { @apply hover:bg-ember-50/30 transition-colors; }
   .row-vencido { @apply bg-rose-50/60 hover:bg-rose-100/60; }

@@ -6,6 +6,7 @@ import Loader from '../components/common/Loader.jsx';
 import EmptyState from '../components/common/EmptyState.jsx';
 import Modal from '../components/common/Modal.jsx';
 import Pagination, { usePaginatedList } from '../components/common/Pagination.jsx';
+import ThOrden from '../components/common/ThOrden.jsx';
 import CalendarioControles from '../components/common/CalendarioControles.jsx';
 import CalendarioMes from '../components/common/CalendarioMes.jsx';
 import PanelFiltros from '../components/common/PanelFiltros.jsx';
@@ -97,7 +98,7 @@ export default function Recordatorios() {
   const toast = useToast();
   const enviados = filtros.vista === 'enviados';
 
-  const { data, loading, total, page, pageSize, totalPages, setPage, setPageSize, recargar } =
+  const { data, loading, total, page, pageSize, totalPages, setPage, setPageSize, recargar, orden } =
     usePaginatedList(recordatoriosService.paginate, filtros, { initialPageSize: 25 });
 
   // Vista Tabla (por defecto) vs. vista Mes, reutilizando el calendario visual.
@@ -295,7 +296,7 @@ export default function Recordatorios() {
 
   return (
     <>
-      <PageHeader title="Recordatorios" subtitle="Seguimiento de programaciones y pendientes"
+      <PageHeader title="Historial" subtitle="Seguimiento de programaciones y pendientes"
         actions={
           <>
             <CalendarioControles
@@ -377,18 +378,19 @@ export default function Recordatorios() {
       ) : loading ? <Loader /> : data.length === 0 ? (
         <div className="card"><EmptyState title="Sin recordatorios" subtitle="No hay recordatorios con los filtros aplicados" /></div>
       ) : (
-        // El backend entrega del más reciente al más antiguo.
+        // El backend entrega del más reciente al más antiguo (salvo que se
+        // ordene por una columna; el orden se resuelve allí, sobre todas las páginas).
         <div className="card">
           <div className="overflow-x-auto scroll-thin">
             <table className="table-base">
               <thead><tr>
-                <th className="table-th">Fecha</th>
-                <th className="table-th">Recordatorio</th>
-                <th className="table-th">Tipo</th>
-                <th className="table-th">Prioridad</th>
-                <th className="table-th">Vinculado a</th>
-                <th className="table-th">{enviados ? 'Para' : 'Registrado por'}</th>
-                <th className="table-th">Estado</th>
+                <ThOrden campo="fecha" orden={orden}>Fecha</ThOrden>
+                <ThOrden campo="titulo" orden={orden}>Recordatorio</ThOrden>
+                <ThOrden campo="tipo" orden={orden}>Tipo</ThOrden>
+                <ThOrden campo="prioridad" orden={orden}>Prioridad</ThOrden>
+                <ThOrden campo="vinculo" orden={orden}>Vinculado a</ThOrden>
+                <ThOrden campo="persona" orden={orden}>{enviados ? 'Para' : 'Registrado por'}</ThOrden>
+                <ThOrden campo="estado" orden={orden}>Estado</ThOrden>
                 <th className="table-th text-right">Acciones</th>
               </tr></thead>
               <tbody className="divide-y divide-slate-100">

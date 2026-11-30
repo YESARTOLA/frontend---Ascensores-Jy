@@ -24,8 +24,10 @@ import {
 import CuotasEditor, { planCuotasDesdeServidor, planParaPayload } from '../components/cotizaciones/CuotasEditor.jsx';
 import CotizacionSinFinanzas from '../components/cotizaciones/CotizacionSinFinanzas.jsx';
 import ItemsCotizacionEditor, {
-  itemDesdeServidor, itemsParaPayload, calcImporte, descuentoParaPayload, textoDescuento
+  itemDesdeServidor, itemsParaPayload, calcImporte, descuentoParaPayload, textoDescuento, DESCUENTO_MONTO
 } from '../components/cotizaciones/ItemsCotizacionEditor.jsx';
+import ThOrden from '../components/common/ThOrden.jsx';
+import { useOrdenLocal } from '../hooks/useOrdenTabla.js';
 import { MODO_IGV_MAS, modoIgvDeVersion, camposModoIgv, calcularTotalesCotizacion } from '../utils/igvCotizacion.js';
 import { SelectorModoIgv, ResumenTotales } from '../components/cotizaciones/IgvCotizacion.jsx';
 import SelectorEmpresaEmisora, { empresaPredeterminada } from '../components/cotizaciones/SelectorEmpresaEmisora.jsx';
@@ -1215,27 +1217,52 @@ export default function CotizacionDetalle() {
   );
 }
 
+// Dscto: la celda muestra un % o un monto fijo según el ítem (textoDescuento).
+// Si todos los ítems usan el mismo tipo se ordena por esa cifra; si se mezclan,
+// por lo que el descuento resta en dinero (bruto − calcImporte), la única
+// medida común a ambos.
+const esDescuentoMonto = (it) => it.descuento_tipo === DESCUENTO_MONTO;
+const cifraDescuento = (it) => Number(esDescuentoMonto(it) ? it.descuento_monto : it.descuento_porcentaje) || 0;
+const descuentoEnDinero = (it) => (Number(it.cantidad) || 0) * (Number(it.precio_unitario) || 0) - calcImporte(it);
+
 function ItemsView({ version, igvTasa }) {
+  // `n` conserva el número del ítem en la cotización aunque se reordene la tabla.
+  const numerados = useMemo(() => (version.items || []).map((it, i) => ({ it, n: i + 1 })), [version.items]);
+  const descuentosMixtos = new Set(numerados.map(({ it }) => esDescuentoMonto(it))).size > 1;
+  const { filas: items, orden } = useOrdenLocal(numerados, {
+    n: 'n',
+    foto: ({ it }) => (it.archivo ? 1 : 0),
+    descripcion: 'it.descripcion',
+    cantidad: 'it.cantidad',
+    unidad: 'it.unidad',
+    precio: 'it.precio_unitario',
+    descuento: ({ it }) => (descuentosMixtos ? descuentoEnDinero(it) : cifraDescuento(it)),
+    importe: 'it.importe'
+  });
+  const { filas: cuotas, orden: ordenCuotas } = useOrdenLocal(
+    Array.isArray(version.plan_cuotas) ? version.plan_cuotas : [],
+    { numero: 'numero_cuota', vencimiento: 'fecha_vencimiento', observacion: 'observacion', monto: 'monto' }
+  );
   return (
     <>
       <div className="overflow-x-auto">
         <table className="table-base">
           <thead>
             <tr>
-              <th className="table-th w-10">#</th>
-              <th className="table-th w-16">Foto</th>
-              <th className="table-th">Descripción</th>
-              <th className="table-th text-right w-24">Cant.</th>
-              <th className="table-th w-24">Unidad</th>
-              <th className="table-th text-right w-28">P. Unit.</th>
-              <th className="table-th text-right w-24">Dscto</th>
-              <th className="table-th text-right w-28">Importe</th>
+              <ThOrden campo="n" orden={orden} className="w-10">#</ThOrden>
+              <ThOrden campo="foto" orden={orden} className="w-16" title="Con o sin foto. Pulsa para ordenar.">Foto</ThOrden>
+              <ThOrden campo="descripcion" orden={orden}>Descripción</ThOrden>
+              <ThOrden campo="cantidad" orden={orden} className="text-right w-24">Cant.</ThOrden>
+              <ThOrden campo="unidad" orden={orden} className="w-24">Unidad</ThOrden>
+              <ThOrden campo="precio" orden={orden} className="text-right w-28">P. Unit.</ThOrden>
+              <ThOrden campo="descuento" orden={orden} className="text-right w-24">Dscto</ThOrden>
+              <ThOrden campo="importe" orden={orden} className="text-right w-28">Importe</ThOrden>
             </tr>
           </thead>
           <tbody>
-            {version.items.map((it, i) => (
+            {items.map(({ it, n }) => (
               <tr key={it.id} className="table-row-hover">
-                <td className="table-td">{i + 1}</td>
+                <td className="table-td">{n}</td>
                 <td className="table-td">
                   {it.archivo
                     ? <a href={assetUrl(it.archivo.ruta_almacenamiento)} target="_blank" rel="noreferrer" title="Ver foto">
@@ -1277,14 +1304,14 @@ function ItemsView({ version, igvTasa }) {
           <table className="table-base">
             <thead>
               <tr>
-                <th className="table-th w-24">Cuota</th>
-                <th className="table-th w-40">Vencimiento</th>
-                <th className="table-th">Observación</th>
-                <th className="table-th text-right w-32">Monto</th>
+                <ThOrden campo="numero" orden={ordenCuotas} className="w-24">Cuota</ThOrden>
+                <ThOrden campo="vencimiento" orden={ordenCuotas} className="w-40">Vencimiento</ThOrden>
+                <ThOrden campo="observacion" orden={ordenCuotas}>Observación</ThOrden>
+                <ThOrden campo="monto" orden={ordenCuotas} className="text-right w-32">Monto</ThOrden>
               </tr>
             </thead>
             <tbody>
-              {version.plan_cuotas.map(c => (
+              {cuotas.map(c => (
                 <tr key={c.numero_cuota} className="table-row-hover">
                   <td className="table-td font-medium">Cuota {c.numero_cuota}</td>
                   <td className="table-td">{formatFecha(c.fecha_vencimiento)}</td>

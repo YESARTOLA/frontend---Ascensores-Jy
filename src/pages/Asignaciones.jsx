@@ -5,6 +5,7 @@ import PageHeader from '../components/common/PageHeader.jsx';
 import Loader from '../components/common/Loader.jsx';
 import EmptyState from '../components/common/EmptyState.jsx';
 import Pagination, { usePaginatedList } from '../components/common/Pagination.jsx';
+import ThOrden from '../components/common/ThOrden.jsx';
 import { useToast } from '../components/common/Toast.jsx';
 import { useAuth } from '../features/auth/AuthContext.jsx';
 import { badgeEstado, codigosAscensores, resumenAscensores } from '../utils/formatters.js';
@@ -29,7 +30,7 @@ export default function Asignaciones() {
     desde: filtros.desde,
     hasta: filtros.hasta
   };
-  const { data, loading, total, page, pageSize, totalPages, setPage, setPageSize, recargar } =
+  const { data, loading, total, page, pageSize, totalPages, setPage, setPageSize, recargar, orden } =
     usePaginatedList(serviciosService.paginate, filtrosServidor, { initialPageSize: 25 });
   const cargar = recargar;
 
@@ -93,12 +94,15 @@ export default function Asignaciones() {
           <div className="overflow-x-auto scroll-thin">
             <table className="table-base">
               <thead><tr>
-                <th className="table-th">Servicio</th><th className="table-th">Cliente / Ascensor</th>
-                <th className="table-th">Técnicos</th><th className="table-th">Resp. documental</th>
-                <th className="table-th">Fecha / hora</th>
-                <th className="table-th text-center">Prioridad</th>
-                <th className="table-th text-center">Origen</th>
-                <th className="table-th">Estado</th>
+                {/* Orden en el backend (ORDENES_SERVICIOS); Prioridad por rango (baja → alta). */}
+                <ThOrden campo="codigo" orden={orden}>Servicio</ThOrden>
+                <ThOrden campo="cliente" orden={orden}>Cliente / Ascensor</ThOrden>
+                <ThOrden campo="tecnicos" orden={orden}>Técnicos</ThOrden>
+                <ThOrden campo="responsable_documentacion" orden={orden}>Resp. documental</ThOrden>
+                <ThOrden campo="fecha" orden={orden}>Fecha / hora</ThOrden>
+                <ThOrden campo="prioridad" orden={orden} className="text-center">Prioridad</ThOrden>
+                <ThOrden campo="origen" orden={orden} className="text-center">Origen</ThOrden>
+                <ThOrden campo="estado" orden={orden}>Estado</ThOrden>
                 <th className="table-th text-right">Acciones</th>
               </tr></thead>
               <tbody className="divide-y divide-slate-100">

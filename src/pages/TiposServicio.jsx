@@ -3,6 +3,8 @@ import { tiposServicioService, tecnicosService } from '../services';
 import PageHeader from '../components/common/PageHeader.jsx';
 import Loader from '../components/common/Loader.jsx';
 import Modal from '../components/common/Modal.jsx';
+import ThOrden from '../components/common/ThOrden.jsx';
+import { useOrdenLocal } from '../hooks/useOrdenTabla.js';
 import { useToast } from '../components/common/Toast.jsx';
 import { useAuth } from '../features/auth/AuthContext.jsx';
 
@@ -166,39 +168,8 @@ export default function TiposServicio() {
                     </div>
                   )}
                 </div>
-                <table className="table-base">
-                  <thead>
-                    <tr>
-                      <th className="table-th">Subtipo</th>
-                      <th className="table-th">{esServicios ? 'Módulo operativo' : 'Tipo'}</th>
-                      <th className="table-th">Técnicos habilitados</th>
-                      <th className="table-th">Descripción</th>
-                      <th className="table-th text-right">Acciones</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {subs.length === 0 && (
-                      <tr><td colSpan={5} className="table-td text-sm text-slate-400">Sin subtipos. {puedeEditar && 'Agregue uno con “+ Subtipo”.'}</td></tr>
-                    )}
-                    {subs.map(t => (
-                      <tr key={t.id} className="table-row-hover">
-                        <td className="table-td font-medium">{t.nombre}</td>
-                        <td className="table-td text-xs">
-                          {esServicios
-                            ? <span className="badge-violet">{moduloLabel[t.modulo_asociado] || t.modulo_asociado || '—'}</span>
-                            : <span className="text-slate-400">Descriptivo (Proyecto)</span>}
-                        </td>
-                        <td className="table-td text-xs">{(t.tecnicos || []).map(rt => rt.tecnico?.nombre).join(', ') || <span className="text-slate-400">—</span>}</td>
-                        <td className="table-td text-xs text-slate-500">{t.descripcion || '—'}</td>
-                        <td className="table-td text-right space-x-3 whitespace-nowrap">
-                          {puedeEditar && <button onClick={() => setOpenTecs(t)} className="text-xs text-emerald-700 hover:underline">Técnicos</button>}
-                          {puedeEditar && <button onClick={() => abrirEditar(t)} className="text-xs text-brand-700 hover:underline">Editar</button>}
-                          {puedeEditar && <button onClick={() => eliminar(t)} className="text-xs text-rose-600 hover:underline">Eliminar</button>}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                <TablaSubtipos subs={subs} esServicios={esServicios} moduloLabel={moduloLabel} puedeEditar={puedeEditar}
+                  onTecnicos={setOpenTecs} onEditar={abrirEditar} onEliminar={eliminar} />
               </div>
             );
           })}
@@ -276,5 +247,49 @@ export default function TiposServicio() {
         </div>
       </Modal>
     </>
+  );
+}
+
+/** Subtipos de un tipo padre; cada tabla lleva su propio orden por columna. */
+function TablaSubtipos({ subs, esServicios, moduloLabel, puedeEditar, onTecnicos, onEditar, onEliminar }) {
+  const { filas, orden } = useOrdenLocal(subs, {
+    modulo: t => moduloLabel[t.modulo_asociado] || t.modulo_asociado,
+    tecnicos: t => (t.tecnicos || []).map(rt => rt.tecnico?.nombre).join(', ')
+  });
+  return (
+    <table className="table-base">
+      <thead>
+        <tr>
+          <ThOrden campo="nombre" orden={orden}>Subtipo</ThOrden>
+          {/* En Proyectos la columna dice lo mismo en todas las filas. */}
+          <ThOrden campo={esServicios ? 'modulo' : undefined} orden={orden}>{esServicios ? 'Módulo operativo' : 'Tipo'}</ThOrden>
+          <ThOrden campo="tecnicos" orden={orden}>Técnicos habilitados</ThOrden>
+          <ThOrden campo="descripcion" orden={orden}>Descripción</ThOrden>
+          <ThOrden className="text-right">Acciones</ThOrden>
+        </tr>
+      </thead>
+      <tbody className="divide-y divide-slate-100">
+        {subs.length === 0 && (
+          <tr><td colSpan={5} className="table-td text-sm text-slate-400">Sin subtipos. {puedeEditar && 'Agregue uno con “+ Subtipo”.'}</td></tr>
+        )}
+        {filas.map(t => (
+          <tr key={t.id} className="table-row-hover">
+            <td className="table-td font-medium">{t.nombre}</td>
+            <td className="table-td text-xs">
+              {esServicios
+                ? <span className="badge-violet">{moduloLabel[t.modulo_asociado] || t.modulo_asociado || '—'}</span>
+                : <span className="text-slate-400">Descriptivo (Proyecto)</span>}
+            </td>
+            <td className="table-td text-xs">{(t.tecnicos || []).map(rt => rt.tecnico?.nombre).join(', ') || <span className="text-slate-400">—</span>}</td>
+            <td className="table-td text-xs text-slate-500">{t.descripcion || '—'}</td>
+            <td className="table-td text-right space-x-3 whitespace-nowrap">
+              {puedeEditar && <button onClick={() => onTecnicos(t)} className="text-xs text-emerald-700 hover:underline">Técnicos</button>}
+              {puedeEditar && <button onClick={() => onEditar(t)} className="text-xs text-brand-700 hover:underline">Editar</button>}
+              {puedeEditar && <button onClick={() => onEliminar(t)} className="text-xs text-rose-600 hover:underline">Eliminar</button>}
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
   );
 }

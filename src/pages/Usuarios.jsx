@@ -4,6 +4,7 @@ import PageHeader from '../components/common/PageHeader.jsx';
 import Loader from '../components/common/Loader.jsx';
 import Modal from '../components/common/Modal.jsx';
 import Pagination, { usePaginatedList } from '../components/common/Pagination.jsx';
+import ThOrden from '../components/common/ThOrden.jsx';
 import { useToast } from '../components/common/Toast.jsx';
 import { formatFecha, sanearTelefono, formatTelefono } from '../utils/formatters.js';
 import { ROLES_CON_ALCANCE, esRolConAlcanceEdificios } from '../features/auth/alcance.js';
@@ -31,7 +32,7 @@ export default function Usuarios() {
   const [q, setQ] = useState('');
   const toast = useToast();
 
-  const { data, loading, total, page, pageSize, totalPages, setPage, setPageSize, recargar } =
+  const { data, loading, total, page, pageSize, totalPages, setPage, setPageSize, recargar, orden } =
     usePaginatedList(usuariosService.paginate, { q }, { initialPageSize: 25 });
 
   const copiar = async (texto, etiqueta) => {
@@ -136,10 +137,10 @@ export default function Usuarios() {
             <div className="overflow-x-auto scroll-thin">
               <table className="table-base">
                 <thead><tr>
-                  <th className="table-th">Nombre</th><th className="table-th">Correo</th>
-                  <th className="table-th">Rol</th><th className="table-th">Técnico</th>
-                  <th className="table-th">Último login</th><th className="table-th">Estado</th>
-                  <th className="table-th text-right">Acciones</th>
+                  <ThOrden campo="nombre" orden={orden}>Nombre</ThOrden><ThOrden campo="correo" orden={orden}>Correo</ThOrden>
+                  <ThOrden campo="rol" orden={orden}>Rol</ThOrden><ThOrden campo="tecnico" orden={orden}>Técnico</ThOrden>
+                  <ThOrden campo="ultimo_login" orden={orden}>Último login</ThOrden><ThOrden campo="estado" orden={orden}>Estado</ThOrden>
+                  <ThOrden className="text-right">Acciones</ThOrden>
                 </tr></thead>
                 <tbody className="divide-y divide-slate-100">
                   {data.length === 0 && <tr><td colSpan="7" className="table-td text-center text-slate-400 py-6">Sin usuarios</td></tr>}

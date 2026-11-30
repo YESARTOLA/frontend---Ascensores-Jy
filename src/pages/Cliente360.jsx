@@ -5,8 +5,10 @@ import Loader from '../components/common/Loader.jsx';
 import PageHeader from '../components/common/PageHeader.jsx';
 import Modal from '../components/common/Modal.jsx';
 import { FileLink, useFilePreview } from '../components/common/FilePreview.jsx';
-import { ArchivosEntrega } from '../components/entregas/DocumentosEntrega.jsx';
+import { ArchivosEntrega, documentosDeEntrega } from '../components/entregas/DocumentosEntrega.jsx';
 import { useToast } from '../components/common/Toast.jsx';
+import ThOrden from '../components/common/ThOrden.jsx';
+import { useOrdenLocal } from '../hooks/useOrdenTabla.js';
 import { useAuth } from '../features/auth/AuthContext.jsx';
 import { formatFecha, formatFechaHora, formatMonto, badgeEstado, codigosAscensores, resumenAscensores, formatTelefono, nombreEdificio } from '../utils/formatters.js';
 import MapaUbicacion from '../components/common/MapaUbicacion.jsx';
@@ -23,6 +25,13 @@ import { AREAS_CLIENTE, ETIQUETA_AREA, areasDelCliente } from '../utils/areasCli
 // cada uno. Se listan del más avanzado al menos avanzado.
 const ORDEN_EN_GESTION = ['En curso', 'Asignado', 'Pendiente', 'Borrador'];
 const ESTADOS_FIN = ['Finalizado', 'En revisión administrativa', 'A gestión de cobro', 'En cobro', 'Cobrado parcial', 'Cobrado total', 'Facturado', 'Cerrado'];
+
+// Fecha y hora programadas como un solo instante: la celda muestra ambas.
+function fechaHoraProgramada(s) {
+  if (!s.fecha_programada) return null;
+  const hora = /^\d{2}:\d{2}/.test(s.hora_programada || '') ? s.hora_programada.slice(0, 5) : '00:00';
+  return `${String(s.fecha_programada).slice(0, 10)}T${hora}`;
+}
 
 export default function Cliente360() {
   const { id } = useParams();
@@ -102,6 +111,29 @@ export default function Cliente360() {
       finalizados: data.servicios.filter(s => ESTADOS_FIN.includes(s.estado_servicio))
     };
   }, [data]);
+
+  // Orden por columna de las tablas del detalle (hooks: antes de los return).
+  // Cotizaciones: la fila muestra su última versión.
+  const { filas: cotizaciones, orden: ordenCotizaciones } = useOrdenLocal(data?.cotizaciones, {
+    tipo: 'tipo_servicio.nombre',
+    version: c => c.versiones?.[0]?.numero_version || c.version_activa,
+    monto: 'versiones.0.monto_total',
+    estado_version: 'versiones.0.estado_version'
+  });
+  const { filas: entregas, orden: ordenEntregas } = useOrdenLocal(data?.entregas, {
+    fecha: 'fecha_entrega',
+    servicio: 'servicio.codigo',
+    tipo: 'tipo_entrega',
+    estado: 'estado_entrega',
+    // Por cuántos documentos tiene; sin ninguno ('—') va al final.
+    documentos: en => documentosDeEntrega(en).length || null
+  });
+  const { filas: cobros, orden: ordenCobros } = useOrdenLocal(data?.cobros, {
+    monto: 'monto_total',
+    abonado: 'total_abonado',
+    saldo: 'saldo_pendiente',
+    estado: 'estado_cobro'
+  });
 
   if (loading) return <Loader />;
   if (!data) return <p className="text-slate-500">Cliente no encontrado</p>;
@@ -295,15 +327,15 @@ export default function Cliente360() {
                 <div className="overflow-x-auto scroll-thin">
                   <table className="table-base">
                     <thead><tr>
-                      <th className="table-th">Código</th>
-                      <th className="table-th">Tipo</th>
-                      <th className="table-th">Última versión</th>
-                      <th className="table-th text-right">Monto</th>
-                      <th className="table-th">Estado versión</th>
-                      <th className="table-th">Estado global</th>
+                      <ThOrden campo="codigo" orden={ordenCotizaciones}>Código</ThOrden>
+                      <ThOrden campo="tipo" orden={ordenCotizaciones}>Tipo</ThOrden>
+                      <ThOrden campo="version" orden={ordenCotizaciones}>Última versión</ThOrden>
+                      <ThOrden campo="monto" orden={ordenCotizaciones} className="text-right">Monto</ThOrden>
+                      <ThOrden campo="estado_version" orden={ordenCotizaciones}>Estado versión</ThOrden>
+                      <ThOrden campo="estado_global" orden={ordenCotizaciones}>Estado global</ThOrden>
                     </tr></thead>
                     <tbody className="divide-y divide-slate-100">
-                      {data.cotizaciones.map(c => {
+                      {cotizaciones.map(c => {
                         const v = c.versiones?.[0];
                         return (
                           <tr key={c.id} className="table-row-hover">
@@ -367,12 +399,12 @@ export default function Cliente360() {
               <div className="overflow-x-auto scroll-thin">
                 <table className="table-base">
                   <thead><tr>
-                    <th className="table-th">Fecha</th><th className="table-th">Servicio</th>
-                    <th className="table-th">Tipo</th><th className="table-th">Estado</th>
-                    <th className="table-th">Documentos</th>
+                    <ThOrden campo="fecha" orden={ordenEntregas}>Fecha</ThOrden><ThOrden campo="servicio" orden={ordenEntregas}>Servicio</ThOrden>
+                    <ThOrden campo="tipo" orden={ordenEntregas}>Tipo</ThOrden><ThOrden campo="estado" orden={ordenEntregas}>Estado</ThOrden>
+                    <ThOrden campo="documentos" orden={ordenEntregas}>Documentos</ThOrden>
                   </tr></thead>
                   <tbody className="divide-y divide-slate-100">
-                    {data.entregas.map(en => (
+                    {entregas.map(en => (
                       <tr key={en.id}>
                         <td className="table-td text-xs">{formatFecha(en.fecha_entrega)}</td>
                         <td className="table-td font-mono text-xs">{en.servicio?.codigo}</td>
@@ -420,15 +452,16 @@ export default function Cliente360() {
             <div className="overflow-x-auto scroll-thin">
               <table className="table-base">
                 <thead><tr>
-                  <th className="table-th">Servicio</th>
-                  <th className="table-th">Monto</th>
-                  <th className="table-th">Abonado</th>
-                  <th className="table-th">Saldo</th>
-                  <th className="table-th">Estado</th>
+                  {/* «Servicio» solo trae el enlace «Ver» al cobro: no hay dato que ordenar. */}
+                  <ThOrden>Servicio</ThOrden>
+                  <ThOrden campo="monto" orden={ordenCobros}>Monto</ThOrden>
+                  <ThOrden campo="abonado" orden={ordenCobros}>Abonado</ThOrden>
+                  <ThOrden campo="saldo" orden={ordenCobros}>Saldo</ThOrden>
+                  <ThOrden campo="estado" orden={ordenCobros}>Estado</ThOrden>
                 </tr></thead>
                 <tbody className="divide-y divide-slate-100">
                   {data.cobros?.length === 0 && <tr><td colSpan="5" className="table-td text-center text-slate-400 py-6">Sin cobros</td></tr>}
-                  {data.cobros?.map(c => (
+                  {cobros?.map(c => (
                     <tr key={c.id} className="table-row-hover">
                       <td className="table-td"><Link to={`/cobros/${c.id}`} state={{ from: `/clientes/${id}`, fromLabel: data.nombre }} className="text-brand-700 hover:underline text-xs">Ver</Link></td>
                       <td className="table-td font-mono">{formatMonto(c.monto_total, c.moneda)}</td>
@@ -506,6 +539,14 @@ export default function Cliente360() {
 
 function SeccionServicios({ titulo, data, accent, puedeVerPrecio, clienteId, clienteNombre, mostrarDesglose }) {
   const colors = { amber: 'border-amber-300', green: 'border-emerald-300' };
+  const { filas, orden } = useOrdenLocal(data, {
+    ascensor: s => resumenAscensores(s),
+    tipo: 'tipo_servicio.nombre',
+    fecha: fechaHoraProgramada,
+    tecnicos: s => s.asignaciones?.map(a => a.tecnico?.nombre).join(', '),
+    estado: 'estado_servicio',
+    precio: 'precio_interno'
+  });
   const nProyectos = data.filter(s => s.tipo_registro === 'proyecto').length;
   const nServicios = data.length - nProyectos;
   return (
@@ -524,17 +565,17 @@ function SeccionServicios({ titulo, data, accent, puedeVerPrecio, clienteId, cli
         <div className="overflow-x-auto scroll-thin">
           <table className="table-base">
             <thead><tr>
-              <th className="table-th">Código</th>
-              <th className="table-th">Título</th>
-              <th className="table-th">Ascensor</th>
-              <th className="table-th">Tipo</th>
-              <th className="table-th">Fecha</th>
-              <th className="table-th">Técnicos</th>
-              <th className="table-th">Estado</th>
-              {puedeVerPrecio && <th className="table-th text-right">Precio</th>}
+              <ThOrden campo="codigo" orden={orden}>Código</ThOrden>
+              <ThOrden campo="titulo" orden={orden}>Título</ThOrden>
+              <ThOrden campo="ascensor" orden={orden}>Ascensor</ThOrden>
+              <ThOrden campo="tipo" orden={orden}>Tipo</ThOrden>
+              <ThOrden campo="fecha" orden={orden}>Fecha</ThOrden>
+              <ThOrden campo="tecnicos" orden={orden}>Técnicos</ThOrden>
+              <ThOrden campo="estado" orden={orden}>Estado</ThOrden>
+              {puedeVerPrecio && <ThOrden campo="precio" orden={orden} className="text-right">Precio</ThOrden>}
             </tr></thead>
             <tbody className="divide-y divide-slate-100">
-              {data.map(s => (
+              {filas.map(s => (
                 <tr key={s.id} className="table-row-hover">
                   <td className="table-td"><Link to={`/servicios/${s.id}`} state={{ from: `/clientes/${clienteId}`, fromLabel: clienteNombre }} className="font-mono text-xs text-brand-700 hover:underline">{s.codigo}</Link></td>
                   <td className="table-td">{s.titulo}</td>

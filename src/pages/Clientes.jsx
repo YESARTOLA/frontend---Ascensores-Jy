@@ -6,6 +6,7 @@ import Loader from '../components/common/Loader.jsx';
 import Modal from '../components/common/Modal.jsx';
 import EmptyState from '../components/common/EmptyState.jsx';
 import Pagination, { usePaginatedList } from '../components/common/Pagination.jsx';
+import ThOrden from '../components/common/ThOrden.jsx';
 import { useToast } from '../components/common/Toast.jsx';
 import { useAuth } from '../features/auth/AuthContext.jsx';
 import { FileLink } from '../components/common/FilePreview.jsx';
@@ -159,7 +160,7 @@ export default function Clientes() {
 
   const opcionesEstadoContrato = useMemo(() => estadosContrato(diasAviso), [diasAviso]);
 
-  const { data, loading, total, page, pageSize, totalPages, setPage, setPageSize, recargar } =
+  const { data, loading, total, page, pageSize, totalPages, setPage, setPageSize, recargar, orden } =
     usePaginatedList(clientesService.paginate, filtros, { initialPageSize: 25 });
 
   // Los distritos para el filtro provienen de los edificios (la ubicación vive
@@ -361,20 +362,20 @@ export default function Clientes() {
             <div className="hidden md:block overflow-x-auto scroll-thin">
               <table className="table-base">
                 <thead><tr>
-                  <th className="table-th">Cliente</th>
-                  <th className="table-th">Edificios</th>
+                  <ThOrden campo="nombre" orden={orden}>Cliente</ThOrden>
+                  <ThOrden campo="edificios" orden={orden}>Edificios</ThOrden>
                   {areasContrato.map(area => {
                     const et = areasContrato.length > 1 ? ` (${AREAS_CONTRATO_LABEL[area]})` : '';
                     return (
                       <Fragment key={area}>
-                        <th className="table-th">Inicio contrato{et}</th>
-                        <th className="table-th">Fin contrato{et}</th>
-                        <th className="table-th">Estado contrato{et}</th>
-                        <th className="table-th">Contrato{et}</th>
+                        <ThOrden campo={`inicio_${area}`} orden={orden}>Inicio contrato{et}</ThOrden>
+                        <ThOrden campo={`fin_${area}`} orden={orden}>Fin contrato{et}</ThOrden>
+                        <ThOrden campo={`estado_contrato_${area}`} orden={orden}>Estado contrato{et}</ThOrden>
+                        <ThOrden campo={`archivo_${area}`} orden={orden}>Contrato{et}</ThOrden>
                       </Fragment>
                     );
                   })}
-                  <th className="table-th">Registrado por</th>
+                  <ThOrden campo="registrado_por" orden={orden}>Registrado por</ThOrden>
                   <th className="table-th text-right">Acciones</th>
                 </tr></thead>
                 <tbody className="divide-y divide-slate-100">

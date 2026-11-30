@@ -7,6 +7,7 @@ import Modal from '../components/common/Modal.jsx';
 import ConfirmarEliminacion from '../components/common/ConfirmarEliminacion.jsx';
 import EmptyState from '../components/common/EmptyState.jsx';
 import Pagination, { usePaginatedList } from '../components/common/Pagination.jsx';
+import ThOrden from '../components/common/ThOrden.jsx';
 import { ListaMovil, FilaMovil, AccionFila } from '../components/common/ListaMovil.jsx';
 import PanelFiltros from '../components/common/PanelFiltros.jsx';
 import { useToast } from '../components/common/Toast.jsx';
@@ -65,7 +66,7 @@ export default function Correctivos() {
   const puedeEliminar = esSuperAdmin;
   const [aEliminar, setAEliminar] = useState(null);
 
-  const { data, loading, total, page, pageSize, totalPages, setPage, setPageSize, recargar } =
+  const { data, loading, total, page, pageSize, totalPages, setPage, setPageSize, recargar, orden } =
     usePaginatedList(correctivosService.paginate, filtros, { initialPageSize: 25 });
   const cargar = recargar;
 
@@ -267,15 +268,16 @@ export default function Correctivos() {
             <table className="table-base">
               <thead>
                 <tr>
-                  <th className="table-th">Reportado</th>
-                  <th className="table-th">Edificio-Obra / Ascensor</th>
-                  <th className="table-th">Motivo</th>
-                  <th className="table-th">Fecha programada</th>
-                  <th className="table-th">Fecha estimada término</th>
-                  <th className="table-th">Estado</th>
-                  <th className="table-th">Servicio</th>
-                  <th className="table-th">Técnico</th>
-                  <th className="table-th">Adjuntos</th>
+                  {/* Orden en el servidor: ORDENES_CORRECTIVOS en correctivosController. */}
+                  <ThOrden campo="reportado" orden={orden}>Reportado</ThOrden>
+                  <ThOrden campo="edificio" orden={orden}>Edificio-Obra / Ascensor</ThOrden>
+                  <ThOrden campo="motivo" orden={orden}>Motivo</ThOrden>
+                  <ThOrden campo="programada" orden={orden}>Fecha programada</ThOrden>
+                  <ThOrden campo="estimada" orden={orden}>Fecha estimada término</ThOrden>
+                  <ThOrden campo="estado" orden={orden}>Estado</ThOrden>
+                  <ThOrden campo="servicio" orden={orden}>Servicio</ThOrden>
+                  <ThOrden campo="tecnico" orden={orden}>Técnico</ThOrden>
+                  <ThOrden campo="adjuntos" orden={orden}>Adjuntos</ThOrden>
                   <th className="table-th text-right">Acciones</th>
                 </tr>
               </thead>

@@ -4,6 +4,8 @@ import PageHeader from '../components/common/PageHeader.jsx';
 import Loader from '../components/common/Loader.jsx';
 import EmptyState from '../components/common/EmptyState.jsx';
 import Modal from '../components/common/Modal.jsx';
+import ThOrden from '../components/common/ThOrden.jsx';
+import { useOrdenLocal } from '../hooks/useOrdenTabla.js';
 import { useToast } from '../components/common/Toast.jsx';
 import { useAuth } from '../features/auth/AuthContext.jsx';
 
@@ -19,6 +21,9 @@ export default function TiposAscensor() {
   const toast = useToast();
   const { esSuperAdmin, esAdmin } = useAuth();
   const puedeEditar = esSuperAdmin || esAdmin;
+  const { filas, orden } = useOrdenLocal(data, {
+    estado: t => (t.estado === 1 ? 'Activo' : 'Inactivo')
+  });
 
   const cargar = async () => {
     setLoading(true);
@@ -81,13 +86,13 @@ export default function TiposAscensor() {
           <div className="overflow-x-auto scroll-thin">
             <table className="table-base">
               <thead><tr>
-                <th className="table-th">Nombre</th>
-                <th className="table-th">Descripción</th>
-                <th className="table-th text-center">Estado</th>
-                <th className="table-th text-right">Acciones</th>
+                <ThOrden campo="nombre" orden={orden}>Nombre</ThOrden>
+                <ThOrden campo="descripcion" orden={orden}>Descripción</ThOrden>
+                <ThOrden campo="estado" orden={orden} className="text-center">Estado</ThOrden>
+                <ThOrden className="text-right">Acciones</ThOrden>
               </tr></thead>
               <tbody className="divide-y divide-slate-100">
-                {data.map(t => (
+                {filas.map(t => (
                   <tr key={t.id} className={`table-row-hover ${t.estado === 0 ? 'opacity-60' : ''}`}>
                     <td className="table-td font-medium">{t.nombre}</td>
                     <td className="table-td text-xs text-slate-500">{t.descripcion || '—'}</td>

@@ -6,6 +6,7 @@ import Loader from '../components/common/Loader.jsx';
 import Modal from '../components/common/Modal.jsx';
 import EmptyState from '../components/common/EmptyState.jsx';
 import Pagination, { usePaginatedList } from '../components/common/Pagination.jsx';
+import ThOrden from '../components/common/ThOrden.jsx';
 import PanelFiltros from '../components/common/PanelFiltros.jsx';
 import { useToast } from '../components/common/Toast.jsx';
 import { useAuth } from '../features/auth/AuthContext.jsx';
@@ -161,7 +162,7 @@ export default function Servicios() {
   const puedeEliminar = esSuperAdmin;
   const toast = useToast();
 
-  const { data, loading, total, page, pageSize, totalPages, setPage, setPageSize, recargar } =
+  const { data, loading, total, page, pageSize, totalPages, setPage, setPageSize, recargar, orden } =
     usePaginatedList(serviciosService.paginate, filtros, { initialPageSize: 25 });
 
   useEffect(() => {
@@ -359,11 +360,16 @@ export default function Servicios() {
             <div className="hidden md:block overflow-x-auto scroll-thin">
               <table className="table-base">
                 <thead><tr>
-                  <th className="table-th">Código</th><th className="table-th">Título</th><th className="table-th">Tipo</th>
-                  <th className="table-th">Edificio-Obra / Ascensores</th><th className="table-th">Tipo servicio</th>
-                  <th className="table-th">Fecha</th><th className="table-th">Técnicos</th>
+                  {/* Orden por columna resuelto en el backend (ORDENES_SERVICIOS). */}
+                  <ThOrden campo="codigo" orden={orden}>Código</ThOrden>
+                  <ThOrden campo="titulo" orden={orden}>Título</ThOrden>
+                  <ThOrden campo="tipo_registro" orden={orden}>Tipo</ThOrden>
+                  <ThOrden campo="edificio" orden={orden}>Edificio-Obra / Ascensores</ThOrden>
+                  <ThOrden campo="tipo_servicio" orden={orden}>Tipo servicio</ThOrden>
+                  <ThOrden campo="fecha" orden={orden}>Fecha</ThOrden>
+                  <ThOrden campo="tecnicos" orden={orden}>Técnicos</ThOrden>
                   {/* El listado de Proyectos no muestra el precio (ni en tabla ni en móvil). */}
-                  <th className="table-th">Estado</th>
+                  <ThOrden campo="estado" orden={orden}>Estado</ThOrden>
                   <th className="table-th text-right">Acciones</th>
                 </tr></thead>
                 <tbody className="divide-y divide-slate-100">

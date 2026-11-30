@@ -6,6 +6,7 @@ import Loader from '../components/common/Loader.jsx';
 import Modal from '../components/common/Modal.jsx';
 import EmptyState from '../components/common/EmptyState.jsx';
 import Pagination, { usePaginatedList } from '../components/common/Pagination.jsx';
+import ThOrden from '../components/common/ThOrden.jsx';
 import { useToast } from '../components/common/Toast.jsx';
 import CampoDocumentosEntrega, {
   ArchivosEntrega, documentosFormDeEntrega, payloadDocumentosEntrega
@@ -30,7 +31,7 @@ export default function Entregas() {
   const { esSuperAdmin, esAdmin } = useAuth();
   const puedeCrear = esSuperAdmin || esAdmin;
 
-  const { data, loading, total, page, pageSize, totalPages, setPage, setPageSize, recargar } =
+  const { data, loading, total, page, pageSize, totalPages, setPage, setPageSize, recargar, orden } =
     usePaginatedList(entregasService.paginate, filtros, { initialPageSize: 25 });
   const cargar = recargar;
   const filtrados = data;
@@ -113,10 +114,15 @@ export default function Entregas() {
           <div className="overflow-x-auto scroll-thin">
             <table className="table-base">
               <thead><tr>
-                <th className="table-th">Fecha</th><th className="table-th">Servicio</th>
-                <th className="table-th">Cliente</th><th className="table-th">Tipo</th>
-                <th className="table-th">Descripción</th><th className="table-th">Estado</th>
-                <th className="table-th">Documentos</th><th className="table-th">Registro</th>
+                {/* Orden en el servidor: ORDENES_ENTREGAS en entregasController. */}
+                <ThOrden campo="fecha" orden={orden}>Fecha</ThOrden>
+                <ThOrden campo="servicio" orden={orden}>Servicio</ThOrden>
+                <ThOrden campo="cliente" orden={orden}>Cliente</ThOrden>
+                <ThOrden campo="tipo" orden={orden}>Tipo</ThOrden>
+                <ThOrden campo="descripcion" orden={orden}>Descripción</ThOrden>
+                <ThOrden campo="estado" orden={orden}>Estado</ThOrden>
+                <ThOrden campo="documentos" orden={orden}>Documentos</ThOrden>
+                <ThOrden campo="registro" orden={orden}>Registro</ThOrden>
                 <th className="table-th text-right">Acciones</th>
               </tr></thead>
               <tbody className="divide-y divide-slate-100">

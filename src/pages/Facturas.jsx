@@ -5,6 +5,7 @@ import PageHeader from '../components/common/PageHeader.jsx';
 import Loader from '../components/common/Loader.jsx';
 import EmptyState from '../components/common/EmptyState.jsx';
 import Pagination, { usePaginatedList } from '../components/common/Pagination.jsx';
+import ThOrden from '../components/common/ThOrden.jsx';
 import DateRangePicker from '../components/common/DateRangePicker.jsx';
 import FiltroMoneda, { etiquetaDeMoneda } from '../components/common/FiltroMoneda.jsx';
 import { FileLink, descargarArchivo } from '../components/common/FilePreview.jsx';
@@ -33,12 +34,13 @@ const FILTROS_INICIALES = {
   q: '', id_cliente: '', estado_factura: '', tipo_comprobante: '', cobertura: '', tipo_categoria: '',
   situacion: '', moneda: '', desde: '', hasta: '',
   servicio_desde: '', servicio_hasta: '', registro_desde: '', registro_hasta: '',
-  aprobacion_desde: '', aprobacion_hasta: '',
-  // Orden por defecto: serie y N° de factura, ascendente. Es el orden con el que
-  // administración lleva el registro; el correlativo interno (#) sigue
-  // disponible como columna ordenable.
-  sort: 'numero_factura', dir: 'asc'
+  aprobacion_desde: '', aprobacion_hasta: ''
 };
+
+// Orden al abrir: serie y N° de factura, ascendente. Es el orden con el que
+// administración lleva el registro (también el del backend sin columna
+// elegida); el correlativo interno (#) sigue disponible como columna ordenable.
+const ORDEN_INICIAL = { campo: 'numero_factura', dir: 'asc' };
 
 // Las dos situaciones que resume la cabecera. Esta lista es a la vez las
 // TARJETAS del resumen y los BOTONES de filtro rápido: una sola definición
@@ -86,7 +88,8 @@ const docCliente = (cliente) => {
 
 // Nombre del edificio / obra facturado. Sale de los ascensores del servicio o,
 // si la factura es de una cuota de plan (sin servicio), de los del plan. Mismo
-// criterio que en Gestión de cobros.
+// criterio que en Gestión de cobros. El backend ordena la columna con un espejo
+// (facturasController → edificioDeFactura): si cambia uno, cambiar el otro.
 const nombreEdificio = (f) => {
   const ascs = f.servicio?.ascensores?.length ? f.servicio.ascensores : (f.mantenimiento_plan?.ascensores || []);
   return ascs.map(a => a.ascensor?.edificio?.nombre).find(Boolean) || '';
@@ -96,6 +99,7 @@ const nombreEdificio = (f) => {
 const monedaDe = (f) => f.cobro?.moneda || f.servicio?.moneda || 'PEN';
 
 // Categoría legible del servicio facturado (misma clasificación que el filtro).
+// Espejo en el backend para ordenar: facturasController → tipoServicioDeFactura.
 const etiquetaTipoServicio = (f) => {
   if (!f.servicio) return f.mantenimiento_plan ? 'Preventivo' : '';
   if (f.servicio.tipo_registro === 'proyecto') return 'Proyecto';
@@ -158,25 +162,6 @@ const TD_FECHA = 'table-td text-xs !px-2';
 // que el salto funcione también dentro del flex del encabezado ordenable.
 const EtiquetaFecha = ({ children }) => <span className="block leading-tight">Fecha<br />{children}</span>;
 
-// Encabezado de columna ordenable.
-function ThSort({ label, col, sort, dir, onSort, align = 'left', className = '' }) {
-  const activo = sort === col;
-  return (
-    <th
-      className={`table-th cursor-pointer select-none whitespace-nowrap ${align === 'right' ? 'text-right' : ''} ${className}`}
-      onClick={() => onSort(col)}
-      title="Ordenar por esta columna"
-    >
-      <span className={`inline-flex items-center gap-1 ${align === 'right' ? 'flex-row-reverse' : ''}`}>
-        {label}
-        <span className={`text-[10px] ${activo ? 'text-brand-600' : 'text-slate-300'}`}>
-          {activo ? (dir === 'asc' ? '▲' : '▼') : '↕'}
-        </span>
-      </span>
-    </th>
-  );
-}
-
 export default function Facturas() {
   const [filtros, setFiltros] = useState(FILTROS_INICIALES);
   const [clientes, setClientes] = useState([]);
@@ -207,8 +192,10 @@ export default function Facturas() {
   const { esSuperAdmin, esAdmin, esContabilidad } = useAuth();
   const puedeAnular = esSuperAdmin || esAdmin || esContabilidad;
 
-  const { data, loading, total, page, pageSize, totalPages, setPage, setPageSize, recargar, meta } =
-    usePaginatedList(facturasService.paginate, filtros, { initialPageSize: 25 });
+  // `orden`: columna pulsada en la cabecera; lo resuelve el backend sobre todo
+  // el recorte filtrado (facturasController → ORDENES_FACTURAS).
+  const { data, loading, total, page, pageSize, totalPages, setPage, setPageSize, recargar, meta, orden } =
+    usePaginatedList(facturasService.paginate, filtros, { initialPageSize: 25, ordenInicial: ORDEN_INICIAL });
   // Resumen del conjunto filtrado COMPLETO (no solo de la página visible). Lo
   // calcula el backend con el mismo `where` que la tabla y viaja junto al
   // listado, así que se recalcula solo cada vez que cambian los filtros.
@@ -256,11 +243,15 @@ export default function Facturas() {
     return p;
   };
 
-  // Trae el set COMPLETO según filtros activos (sin `page`) y exporta.
+  // Trae el set COMPLETO según filtros activos (sin `page`) y exporta, en el
+  // mismo orden que la tabla.
   const exportar = async (formato) => {
     try {
       setExportando(true);
-      const resp = await facturasService.paginate({ ...filtros });
+      const resp = await facturasService.paginate({
+        ...filtros,
+        ...(orden.campo ? { sort: orden.campo, dir: orden.dir } : {})
+      });
       const filas = Array.isArray(resp) ? resp : (resp?.data || []);
       if (!filas.length) { toast.error('No hay datos para exportar'); return; }
       const opts = {
@@ -280,16 +271,6 @@ export default function Facturas() {
       setExportando(false);
     }
   };
-
-  // Click en encabezado: si ya ordena por esa columna, alterna dirección;
-  // si no, ordena por ella en ascendente.
-  const ordenarPor = (col) => setFiltros(f => ({
-    ...f,
-    sort: col,
-    dir: f.sort === col && f.dir === 'asc' ? 'desc' : 'asc'
-  }));
-
-  const propsTh = (col, align) => ({ col, align, sort: filtros.sort, dir: filtros.dir, onSort: ordenarPor });
 
   return (
     <>
@@ -414,30 +395,27 @@ export default function Facturas() {
             <div className="overflow-x-auto scroll-thin">
               <table className="table-base">
                 <thead><tr>
-                  <ThSort label="#" {...propsTh('correlativo')} />
+                  {/* «#» ordena por el correlativo interno (orden de registro). */}
+                  <ThOrden campo="correlativo" orden={orden}>#</ThOrden>
                   {/* Fechas del servicio facturado (mismo criterio que
-                      Contabilidad): no son columnas de la factura, por eso no ordenan. */}
-                  <th className={`table-th ${TH_FECHA}`} title={AYUDA_FECHA_SERVICIO}><EtiquetaFecha>servicio</EtiquetaFecha></th>
-                  <th className={`table-th ${TH_FECHA}`} title="Fecha en que se registró la OT del servicio facturado. En un correctivo sin OT, la aprobación de su cotización"><EtiquetaFecha>registro</EtiquetaFecha></th>
-                  <ThSort label={<EtiquetaFecha>comprobante</EtiquetaFecha>} className={TH_FECHA} {...propsTh('fecha_emision')} />
-                  <ThSort label="Serie y N° de factura" {...propsTh('numero_factura')} />
-                  <ThSort label="Cliente" {...propsTh('cliente')} />
-                  {/* El edificio cuelga de los ascensores del servicio o del
-                      plan, no de la factura: se muestra pero no ordena. */}
-                  <th className="table-th">Edificio</th>
-                  <ThSort label="Servicio" {...propsTh('servicio')} />
-                  {/* Categoría del servicio facturado. No ordena: se deriva de
-                      tres cosas (tipo_registro del servicio, módulo de su
-                      subtipo, y si la factura es de un plan sin servicio), así
-                      que no hay una columna única por la que ordenarla. Para
-                      acotar por ella está el filtro "Todo tipo de servicio". */}
-                  <th className="table-th whitespace-nowrap">Tipo de servicio</th>
-                  <ThSort label="Monto" {...propsTh('monto', 'right')} />
-                  <ThSort label="Cobertura" {...propsTh('cobertura')} />
-                  {/* Lista (un pago, un N°): no ordena. Se busca desde el buscador. */}
-                  <th className="table-th whitespace-nowrap">N° de operación</th>
-                  <ThSort label="Estado" {...propsTh('estado_factura')} />
-                  <th className="table-th">Documentos</th>
+                      Contabilidad): no son columnas de la factura; el backend
+                      las calcula con la misma función que las pinta para
+                      ordenar (por la primera del rango). */}
+                  <ThOrden campo="fecha_servicio" orden={orden} className={TH_FECHA} title={AYUDA_FECHA_SERVICIO}><EtiquetaFecha>servicio</EtiquetaFecha></ThOrden>
+                  <ThOrden campo="fecha_registro" orden={orden} className={TH_FECHA} title="Fecha en que se registró la OT del servicio facturado. En un correctivo sin OT, la aprobación de su cotización"><EtiquetaFecha>registro</EtiquetaFecha></ThOrden>
+                  <ThOrden campo="fecha_emision" orden={orden} className={TH_FECHA}><EtiquetaFecha>comprobante</EtiquetaFecha></ThOrden>
+                  <ThOrden campo="numero_factura" orden={orden} className="whitespace-nowrap">Serie y N° de factura</ThOrden>
+                  <ThOrden campo="cliente" orden={orden}>Cliente</ThOrden>
+                  <ThOrden campo="edificio" orden={orden}>Edificio</ThOrden>
+                  <ThOrden campo="servicio" orden={orden}>Servicio</ThOrden>
+                  <ThOrden campo="tipo_servicio" orden={orden} className="whitespace-nowrap">Tipo de servicio</ThOrden>
+                  <ThOrden campo="monto" orden={orden} className="text-right">Monto</ThOrden>
+                  <ThOrden campo="cobertura" orden={orden}>Cobertura</ThOrden>
+                  {/* Lista de N°: ordena por el primero (el de arriba). */}
+                  <ThOrden campo="numeros_operacion" orden={orden} className="whitespace-nowrap">N° de operación</ThOrden>
+                  <ThOrden campo="estado_factura" orden={orden}>Estado</ThOrden>
+                  {/* Por cuántos archivos tiene; las sin archivos, al final. */}
+                  <ThOrden campo="documentos" orden={orden}>Documentos</ThOrden>
                   <th className="table-th text-right">Acciones</th>
                 </tr></thead>
                 <tbody className="divide-y divide-slate-100">

@@ -5,14 +5,16 @@ import PageHeader from '../components/common/PageHeader.jsx';
 import Loader from '../components/common/Loader.jsx';
 import Modal from '../components/common/Modal.jsx';
 import ConfirmarEliminacion from '../components/common/ConfirmarEliminacion.jsx';
+import ThOrden from '../components/common/ThOrden.jsx';
 import { FileLink } from '../components/common/FilePreview.jsx';
 import ArchivoAdjunto from '../components/common/ArchivoAdjunto.jsx';
 import { useToast } from '../components/common/Toast.jsx';
 import BarraProgresoCarga from '../components/common/BarraProgresoCarga.jsx';
 import EditarFacturaModal from '../components/facturas/EditarFacturaModal.jsx';
-import { ArchivosFacturaBorrador, CeldaDocumentosFactura, ChipsDocumentos, DocumentosAdicionalesBorrador, aPayloadDocumentos, idsArchivosFactura } from '../components/facturas/DocumentosFactura.jsx';
+import { ArchivosFacturaBorrador, CeldaDocumentosFactura, ChipsDocumentos, DocumentosAdicionalesBorrador, aPayloadDocumentos, archivosComprobanteDe, documentosAdicionalesDe, idsArchivosFactura } from '../components/facturas/DocumentosFactura.jsx';
 import { CampoNumerosOperacion, ListaNumerosOperacion, limpiarNumerosOperacion } from '../components/facturas/NumerosOperacion.jsx';
 import useCargaArchivos from '../hooks/useCargaArchivos.js';
+import { useOrdenLocal } from '../hooks/useOrdenTabla.js';
 import { useAuth } from '../features/auth/AuthContext.jsx';
 import { badgeEstado, formatFecha, formatFechaHora, formatMonto, hoyISO, addMonthsYMD, toYMDLima } from '../utils/formatters.js';
 import { TIPOS_COMPROBANTE, ejemploNumeroComprobante, tipoComprobanteSugerido } from '../utils/catalogosComprobante.js';
@@ -33,6 +35,25 @@ function cuotaEstaBlindada(cu) {
   if (Array.isArray(cu.facturas) && cu.facturas.some(esFacturaActiva)) return true;
   return false;
 }
+
+/**
+ * Estado que muestra la tabla de cuotas. Una cotización aprobada en modo
+ * "Adelanto + saldo" (plan de 2 cuotas) implica que la cuota 1 funciona como
+ * adelanto requerido para iniciar el servicio. Solo es etiqueta informativa:
+ * no cambia montos ni flujo de pagos.
+ */
+const ETIQUETA_PENDIENTE_ADELANTO = 'Pendiente de adelanto';
+function etiquetaEstadoCuota(cu, cobro) {
+  const planAprobado = cobro?.aprobacion_cotizacion?.plan_cuotas;
+  const esAdelantoRequerido = Array.isArray(planAprobado) && planAprobado.length === 2;
+  return esAdelantoRequerido && Number(cu.numero_cuota) === 1 && cu.estado_cuota === 'Pendiente'
+    ? ETIQUETA_PENDIENTE_ADELANTO
+    : cu.estado_cuota;
+}
+
+/** Comentario que la aprobación de la cotización dejó para esta cuota. */
+const comentarioAprobadoDe = (cu, cobro) => (cobro?.aprobacion_cotizacion?.plan_cuotas || [])
+  .find(pc => Number(pc.numero_cuota) === Number(cu.numero_cuota))?.observacion || '';
 
 export default function CobroDetalle() {
   const { id } = useParams();
@@ -126,6 +147,50 @@ export default function CobroDetalle() {
     [metodosPago, abono.metodo_pago]
   );
   const requiereCuenta = !!metodoActual?.requiere_cuenta;
+
+  // Orden por columna de las tablas del detalle (todas las filas ya están
+  // cargadas: se ordena en el navegador). Cada accesor da lo que muestra su
+  // celda; un «—» cuenta como vacío y queda al final.
+  const { filas: pagosOrdenados, orden: ordenPagos } = useOrdenLocal(data?.pagos, {
+    numero: 'numero_abono',
+    fecha: 'fecha_pago',
+    metodo: 'metodo_pago',
+    // «Cuenta»: por el nombre, la línea de arriba.
+    cuenta: p => p.cuenta_bancaria?.nombre,
+    monto: 'monto',
+    // «Documentos»: cuántos chips muestra (comprobante + adicionales).
+    documentos: p => ((p.archivo ? 1 : 0) + (p.documentos?.length || 0)) || null,
+    notas: 'observaciones'
+  });
+  const { filas: cuotasOrdenadas, orden: ordenCuotas } = useOrdenLocal(data?.cuotas, {
+    // «N°»: en un plan, el número de mes de la etiqueta («Mes 3 · …»).
+    numero: c => c.detalle_mensual?.numero_mes ?? c.numero_cuota,
+    vencimiento: 'fecha_vencimiento',
+    monto: 'monto',
+    pagado: 'monto_pagado',
+    estado: c => etiquetaEstadoCuota(c, data),
+    fecha_pago: 'fecha_pago',
+    // «Factura»: la suya por cuota (la última activa, como facturaPorCuotaIndex)
+    // o «cubierta por general» si el cobro tiene una factura general activa.
+    factura: c => {
+      const activas = (data?.facturas || []).filter(esFacturaActiva);
+      const propia = activas.filter(f => f.id_cuota === c.id).pop();
+      if (propia) return propia.numero_factura;
+      return activas.some(f => f.id_cuota === null) ? 'cubierta por general' : null;
+    },
+    comentario: c => comentarioAprobadoDe(c, data)
+  });
+  const { filas: facturasOrdenadas, orden: ordenFacturas } = useOrdenLocal(data?.facturas, {
+    numero: 'numero_factura',
+    emision: 'fecha_emision',
+    monto: 'monto',
+    cobertura: f => (f.id_cuota ? `Cuota N° ${f.cuota?.numero_cuota ?? '?'}` : 'General'),
+    // Lista de N° de operación: por el primero, el de arriba.
+    operacion: f => (f.numeros_operacion || []).find(Boolean),
+    estado: 'estado_factura',
+    // «Documentos»: cuántos archivos muestra la celda; «Sin archivos» al final.
+    documentos: f => (archivosComprobanteDe(f).length + documentosAdicionalesDe(f).length) || null
+  });
 
   if (loading || !data) return <Loader />;
 
@@ -530,15 +595,18 @@ export default function CobroDetalle() {
           <div className="overflow-x-auto scroll-thin">
             <table className="table-base">
               <thead><tr>
-                <th className="table-th">#</th><th className="table-th">Fecha</th>
-                <th className="table-th">Método</th><th className="table-th">Cuenta</th>
-                <th className="table-th text-right">Monto</th>
-                <th className="table-th">Documentos</th><th className="table-th">Notas</th>
+                <ThOrden campo="numero" orden={ordenPagos}>#</ThOrden>
+                <ThOrden campo="fecha" orden={ordenPagos}>Fecha</ThOrden>
+                <ThOrden campo="metodo" orden={ordenPagos}>Método</ThOrden>
+                <ThOrden campo="cuenta" orden={ordenPagos}>Cuenta</ThOrden>
+                <ThOrden campo="monto" orden={ordenPagos} className="text-right">Monto</ThOrden>
+                <ThOrden campo="documentos" orden={ordenPagos}>Documentos</ThOrden>
+                <ThOrden campo="notas" orden={ordenPagos}>Notas</ThOrden>
                 {puedeEditarPagos && <th className="table-th text-right">Acción</th>}
               </tr></thead>
               <tbody className="divide-y divide-slate-100">
                 {data.pagos?.length === 0 && <tr><td colSpan={puedeEditarPagos ? 8 : 7} className="table-td text-center text-slate-400 py-6">Sin abonos</td></tr>}
-                {data.pagos?.map(p => (
+                {pagosOrdenados?.map(p => (
                   <tr key={p.id}>
                     <td className="table-td font-mono text-xs">{p.numero_abono}</td>
                     <td className="table-td text-xs">{formatFecha(p.fecha_pago)}</td>
@@ -626,31 +694,24 @@ export default function CobroDetalle() {
             </div>
             <table className="table-base">
               <thead><tr>
-                <th className="table-th">N°</th><th className="table-th">Vencimiento</th>
-                <th className="table-th text-right">Monto</th><th className="table-th text-right">Pagado</th>
-                <th className="table-th">Estado</th><th className="table-th">Fecha pago</th>
-                <th className="table-th">Factura</th>
-                <th className="table-th">Comentario aprobado</th>
+                <ThOrden campo="numero" orden={ordenCuotas}>N°</ThOrden>
+                <ThOrden campo="vencimiento" orden={ordenCuotas}>Vencimiento</ThOrden>
+                <ThOrden campo="monto" orden={ordenCuotas} className="text-right">Monto</ThOrden>
+                <ThOrden campo="pagado" orden={ordenCuotas} className="text-right">Pagado</ThOrden>
+                <ThOrden campo="estado" orden={ordenCuotas}>Estado</ThOrden>
+                <ThOrden campo="fecha_pago" orden={ordenCuotas}>Fecha pago</ThOrden>
+                <ThOrden campo="factura" orden={ordenCuotas}>Factura</ThOrden>
+                <ThOrden campo="comentario" orden={ordenCuotas}>Comentario aprobado</ThOrden>
                 <th className="table-th text-right">Acción</th>
               </tr></thead>
               <tbody className="divide-y divide-slate-100">
-                {(() => {
-                  // Una cotización aprobada en modo "Adelanto + saldo" (plan de
-                  // 2 cuotas) implica que la cuota 1 funciona como adelanto
-                  // requerido para iniciar el servicio. Solo es etiqueta
-                  // informativa: no cambia montos ni flujo de pagos.
-                  const planAprobado = data.aprobacion_cotizacion?.plan_cuotas;
-                  const esAdelantoRequerido = Array.isArray(planAprobado) && planAprobado.length === 2;
-                  return data.cuotas.map(c => {
+                {cuotasOrdenadas.map(c => {
                     const fac = facturaPorCuotaIndex.get(c.id);
                     const saldoCuota = Math.max(0, Number(c.monto || 0) - Number(c.monto_pagado || 0));
                     const tieneSaldo = saldoCuota > 0.005;
-                    const comentarioAprobado = (data.aprobacion_cotizacion?.plan_cuotas || [])
-                      .find(pc => Number(pc.numero_cuota) === Number(c.numero_cuota))?.observacion || '';
-                    const mostrarPendienteAdelanto = esAdelantoRequerido
-                      && Number(c.numero_cuota) === 1
-                      && c.estado_cuota === 'Pendiente';
-                    const estadoLabel = mostrarPendienteAdelanto ? 'Pendiente de adelanto' : c.estado_cuota;
+                    const comentarioAprobado = comentarioAprobadoDe(c, data);
+                    const estadoLabel = etiquetaEstadoCuota(c, data);
+                    const mostrarPendienteAdelanto = estadoLabel === ETIQUETA_PENDIENTE_ADELANTO;
                     // Detalle del mes que factura esta cuota. Solo lo traen
                     // los cobros de plan de mantenimiento.
                     const det = c.detalle_mensual || null;
@@ -731,8 +792,7 @@ export default function CobroDetalle() {
                     )}
                     </Fragment>
                   );
-                  });
-                })()}
+                })}
               </tbody>
             </table>
           </div>
@@ -743,17 +803,17 @@ export default function CobroDetalle() {
             <div className="card-header"><h3 className="card-title">Facturas</h3></div>
             <table className="table-base">
               <thead><tr>
-                <th className="table-th">Número</th>
-                <th className="table-th">Emisión</th>
-                <th className="table-th text-right">Monto</th>
-                <th className="table-th">Cobertura</th>
-                <th className="table-th whitespace-nowrap">N° de operación</th>
-                <th className="table-th">Estado</th>
-                <th className="table-th">Documentos</th>
+                <ThOrden campo="numero" orden={ordenFacturas}>Número</ThOrden>
+                <ThOrden campo="emision" orden={ordenFacturas}>Emisión</ThOrden>
+                <ThOrden campo="monto" orden={ordenFacturas} className="text-right">Monto</ThOrden>
+                <ThOrden campo="cobertura" orden={ordenFacturas}>Cobertura</ThOrden>
+                <ThOrden campo="operacion" orden={ordenFacturas} className="whitespace-nowrap">N° de operación</ThOrden>
+                <ThOrden campo="estado" orden={ordenFacturas}>Estado</ThOrden>
+                <ThOrden campo="documentos" orden={ordenFacturas}>Documentos</ThOrden>
                 <th className="table-th text-right">Acción</th>
               </tr></thead>
               <tbody className="divide-y divide-slate-100">
-                {data.facturas.map(f => (
+                {facturasOrdenadas.map(f => (
                   <tr key={f.id}>
                     <td className="table-td font-mono text-xs">{f.numero_factura}</td>
                     <td className="table-td text-xs">{formatFecha(f.fecha_emision)}</td>

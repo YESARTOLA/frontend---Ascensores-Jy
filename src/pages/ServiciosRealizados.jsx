@@ -8,6 +8,7 @@ import Modal from '../components/common/Modal.jsx';
 import DateRangePicker from '../components/common/DateRangePicker.jsx';
 import { FileLink } from '../components/common/FilePreview.jsx';
 import Pagination, { usePaginatedList } from '../components/common/Pagination.jsx';
+import ThOrden from '../components/common/ThOrden.jsx';
 import { ListaMovil, FilaMovil, AccionFila } from '../components/common/ListaMovil.jsx';
 import PanelFiltros from '../components/common/PanelFiltros.jsx';
 import { useToast } from '../components/common/Toast.jsx';
@@ -34,7 +35,7 @@ export default function ServiciosRealizados() {
   const puedeRevisar = esSuperAdmin || esAdmin || esContabilidad;
   const verCobroFactura = !esTecnico;
 
-  const { data, loading, total, page, pageSize, totalPages, setPage, setPageSize, recargar } =
+  const { data, loading, total, page, pageSize, totalPages, setPage, setPageSize, recargar, orden } =
     usePaginatedList(serviciosService.realizadosPaginate, filtros, { initialPageSize: 25 });
   const cargar = recargar;
 
@@ -144,17 +145,23 @@ export default function ServiciosRealizados() {
           <div className="hidden lg:block overflow-x-auto scroll-thin">
             <table className="table-base">
               <thead><tr>
-                <th className="table-th">Fecha</th><th className="table-th">Código</th>
-                <th className="table-th">Origen</th>
-                <th className="table-th">Cliente / Ascensor</th><th className="table-th">Tipo</th>
-                <th className="table-th">Técnicos</th><th className="table-th">Resp. doc</th>
-                <th className="table-th text-center">Guía</th>
-                <th className="table-th text-center">Evid.</th>
+                {/* Orden en el backend (ordenesRealizados, el mismo de Contabilidad);
+                    Cobro, Factura y Precio solo se ordenan para quien los ve. */}
+                <ThOrden campo="fecha_realizacion" orden={orden}>Fecha</ThOrden>
+                <ThOrden campo="codigo" orden={orden}>Código</ThOrden>
+                <ThOrden campo="origen" orden={orden}>Origen</ThOrden>
+                <ThOrden campo="cliente" orden={orden}>Cliente / Ascensor</ThOrden>
+                <ThOrden campo="tipo_servicio" orden={orden}>Tipo</ThOrden>
+                <ThOrden campo="tecnicos" orden={orden}>Técnicos</ThOrden>
+                <ThOrden campo="responsable_documentacion" orden={orden}>Resp. doc</ThOrden>
+                <ThOrden campo="guias" orden={orden} className="text-center">Guía</ThOrden>
+                <ThOrden campo="evidencias" orden={orden} className="text-center">Evid.</ThOrden>
+                {/* Sin orden: el listado no trae `checklists` y la celda siempre pinta «—». */}
                 <th className="table-th text-center">Checklist</th>
-                <th className="table-th">Admin.</th>
-                {verCobroFactura && <th className="table-th">Cobro</th>}
-                {verCobroFactura && <th className="table-th">Factura</th>}
-                {puedeVerPrecio && <th className="table-th text-right">Precio</th>}
+                <ThOrden campo="estado_administrativo" orden={orden}>Admin.</ThOrden>
+                {verCobroFactura && <ThOrden campo="estado_cobro" orden={orden}>Cobro</ThOrden>}
+                {verCobroFactura && <ThOrden campo="estado_facturacion" orden={orden}>Factura</ThOrden>}
+                {puedeVerPrecio && <ThOrden campo="precio" orden={orden} className="text-right">Precio</ThOrden>}
                 <th className="table-th text-right">Acciones</th>
               </tr></thead>
               <tbody className="divide-y divide-slate-100">

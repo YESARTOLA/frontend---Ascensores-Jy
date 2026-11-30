@@ -3,6 +3,8 @@ import { clientesService } from '../../services';
 import { useToast } from '../common/Toast.jsx';
 import { useAuth } from '../../features/auth/AuthContext.jsx';
 import { useClasificaciones, recargarClasificaciones } from '../../hooks/useClasificaciones.js';
+import { useOrdenLocal } from '../../hooks/useOrdenTabla.js';
+import ThOrden from '../common/ThOrden.jsx';
 import {
   AREAS_CLASIFICACION,
   AREA_CLASIFICACION_AMBAS,
@@ -41,6 +43,13 @@ export default function ClasificacionesPanel() {
   const [form, setForm] = useState(null);
   const [guardando, setGuardando] = useState(false);
   const [cambiandoId, setCambiandoId] = useState(null);
+  // «En uso» ordena por clientes, la cifra que encabeza la celda.
+  const { filas: clasificacionesOrdenadas, orden } = useOrdenLocal(clasificaciones, {
+    clasificacion: 'etiqueta',
+    area: c => etiquetaAreaClasificacion(c.area),
+    uso: c => c.clientes || 0,
+    estado: c => (c.activo ? 'Activa' : 'Inactiva')
+  });
 
   // Al abrir el panel se pide el catálogo de nuevo: trae el uso actualizado.
   useEffect(() => { recargarClasificaciones().finally(() => setCargado(true)); }, []);
@@ -147,14 +156,14 @@ export default function ClasificacionesPanel() {
         <div className="overflow-x-auto scroll-thin">
           <table className="table-base">
             <thead><tr>
-              <th className="table-th">Clasificación</th>
-              <th className="table-th">Aplica a</th>
-              <th className="table-th">En uso</th>
-              <th className="table-th text-center">Estado</th>
+              <ThOrden campo="clasificacion" orden={orden}>Clasificación</ThOrden>
+              <ThOrden campo="area" orden={orden}>Aplica a</ThOrden>
+              <ThOrden campo="uso" orden={orden}>En uso</ThOrden>
+              <ThOrden campo="estado" orden={orden} className="text-center">Estado</ThOrden>
               {puedeGestionar && <th className="table-th text-right">Acciones</th>}
             </tr></thead>
             <tbody className="divide-y divide-slate-100">
-              {clasificaciones.map(c => (
+              {clasificacionesOrdenadas.map(c => (
                 <tr key={c.id} className={c.activo ? '' : 'opacity-60'}>
                   <td className="table-td"><BadgeClasificacion clasificacion={c} /></td>
                   <td className="table-td text-xs">

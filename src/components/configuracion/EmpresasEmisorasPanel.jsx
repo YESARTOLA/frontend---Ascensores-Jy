@@ -2,6 +2,11 @@ import { useEffect, useRef, useState } from 'react';
 import { useToast } from '../common/Toast.jsx';
 import { empresasEmisorasService } from '../../services';
 import { useAuth } from '../../features/auth/AuthContext.jsx';
+import { useOrdenLocal } from '../../hooks/useOrdenTabla.js';
+import ThOrden from '../common/ThOrden.jsx';
+
+/** Texto de la columna «Contacto»: teléfono y correo. */
+const contactoDe = (emp) => [emp.telefono, emp.correo].filter(Boolean).join(' · ');
 
 const formVacio = () => ({
   razon_social: '',
@@ -30,6 +35,12 @@ export default function EmpresasEmisorasPanel() {
   const [form, setForm] = useState(formVacio);
   const [guardando, setGuardando] = useState(false);
   const guardandoRef = useRef(false);
+  const { filas: empresasOrdenadas, orden } = useOrdenLocal(empresas, {
+    razon_social: 'razon_social',
+    ruc: 'ruc',
+    direccion: 'direccion',
+    contacto: contactoDe
+  });
 
   const recargar = async () => {
     setCargando(true);
@@ -198,15 +209,15 @@ export default function EmpresasEmisorasPanel() {
             <table className="table-base">
               <thead>
                 <tr>
-                  <th className="table-th">Razón social</th>
-                  <th className="table-th">RUC</th>
-                  <th className="table-th">Dirección</th>
-                  <th className="table-th">Contacto</th>
+                  <ThOrden campo="razon_social" orden={orden}>Razón social</ThOrden>
+                  <ThOrden campo="ruc" orden={orden}>RUC</ThOrden>
+                  <ThOrden campo="direccion" orden={orden}>Dirección</ThOrden>
+                  <ThOrden campo="contacto" orden={orden}>Contacto</ThOrden>
                   {puedeGestionar && <th className="table-th text-right">Acciones</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-carbon-100">
-                {empresas.map(emp => (
+                {empresasOrdenadas.map(emp => (
                   <tr key={emp.id} className="table-row-hover">
                     <td className="table-td text-xs font-medium">
                       {emp.razon_social}
@@ -215,7 +226,7 @@ export default function EmpresasEmisorasPanel() {
                     <td className="table-td text-xs font-mono">{emp.ruc}</td>
                     <td className="table-td text-xs">{emp.direccion || '—'}</td>
                     <td className="table-td text-xs">
-                      {[emp.telefono, emp.correo].filter(Boolean).join(' · ') || '—'}
+                      {contactoDe(emp) || '—'}
                     </td>
                     {puedeGestionar && (
                       <td className="table-td text-right whitespace-nowrap">

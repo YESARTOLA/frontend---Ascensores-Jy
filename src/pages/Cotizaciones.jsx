@@ -17,6 +17,7 @@ import Modal from '../components/common/Modal.jsx';
 import ConfirmarEliminacion from '../components/common/ConfirmarEliminacion.jsx';
 import EmptyState from '../components/common/EmptyState.jsx';
 import Pagination, { usePaginatedList } from '../components/common/Pagination.jsx';
+import ThOrden from '../components/common/ThOrden.jsx';
 import PadreTabs from '../components/common/PadreTabs.jsx';
 import { useToast } from '../components/common/Toast.jsx';
 import BarraProgresoCarga from '../components/common/BarraProgresoCarga.jsx';
@@ -25,7 +26,7 @@ import { useAuth } from '../features/auth/AuthContext.jsx';
 import ClienteAutocomplete from '../components/common/ClienteAutocomplete.jsx';
 import Combobox from '../components/common/Combobox.jsx';
 import DateRangePicker from '../components/common/DateRangePicker.jsx';
-import { badgeEstado, formatMonto, nombreEdificioDeAscensores, clientesConEdificios, hoyISO } from '../utils/formatters.js';
+import { badgeEstado, formatMonto, formatFecha, nombreEdificioDeAscensores, clientesConEdificios, hoyISO } from '../utils/formatters.js';
 import { usePersistentState } from '../utils/usePersistentState.js';
 import CuotasEditor, { planCuotasInicial, planCuotasDesdeServidor, planParaPayload } from '../components/cotizaciones/CuotasEditor.jsx';
 import ItemsCotizacionEditor, { itemVacio, itemDesdeServidor, itemsParaPayload, calcImporte } from '../components/cotizaciones/ItemsCotizacionEditor.jsx';
@@ -113,6 +114,22 @@ function ascensoresCotizacion(c) {
   return { codigos, nuevos };
 }
 
+// Tipo de la cotización en dos niveles: el tipo PADRE arriba y el subtipo debajo
+// en letra más pequeña. Si el subtipo falta o se llama igual que el padre, solo
+// se muestra una línea.
+function TipoServicioCelda({ cotizacion }) {
+  const padre = cotizacion?.tipo_servicio?.nombre;
+  const subtipo = cotizacion?.subtipo_servicio?.nombre;
+  if (!padre && !subtipo) return <span className="text-carbon-400">—</span>;
+  const mostrarSubtipo = subtipo && subtipo !== padre;
+  return (
+    <div className="leading-tight">
+      <div className="text-carbon-800">{padre || subtipo}</div>
+      {padre && mostrarSubtipo && <div className="text-xs text-carbon-500 mt-0.5">{subtipo}</div>}
+    </div>
+  );
+}
+
 export default function Cotizaciones() {
   const [clientes, setClientes] = useState([]);
   const [ascensores, setAscensores] = useState([]);
@@ -156,7 +173,7 @@ export default function Cotizaciones() {
 
   const [searchParams, setSearchParams] = useSearchParams();
 
-  const { data, loading, total, page, pageSize, totalPages, setPage, setPageSize, recargar } =
+  const { data, loading, total, page, pageSize, totalPages, setPage, setPageSize, recargar, orden } =
     usePaginatedList(cotizacionesService.paginate, filtros, { initialPageSize: 25 });
 
   // Abre modal automáticamente si llega ?nuevo=1, con preselección del lead/cliente.
@@ -729,15 +746,16 @@ export default function Cotizaciones() {
               <table className="table-base">
                 <thead>
                   <tr>
-                    <th className="table-th">Código</th>
-                    <th className="table-th">Cliente</th>
-                    <th className="table-th">Ascensor(es)</th>
-                    <th className="table-th">Tipo</th>
-                    <th className="table-th">Versión</th>
-                    <th className="table-th text-right">Monto</th>
-                    <th className="table-th">Estado versión</th>
-                    <th className="table-th">Estado global</th>
-                    <th className="table-th">Servicio</th>
+                    <ThOrden campo="codigo" orden={orden}>Código</ThOrden>
+                    <ThOrden campo="fecha_registro" orden={orden} title="Fecha en que se registró la cotización. Pulsa para ordenar.">Fecha registro</ThOrden>
+                    <ThOrden campo="cliente" orden={orden}>Cliente</ThOrden>
+                    <ThOrden campo="ascensores" orden={orden}>Ascensor(es)</ThOrden>
+                    <ThOrden campo="tipo" orden={orden}>Tipo</ThOrden>
+                    <ThOrden campo="version" orden={orden}>Versión</ThOrden>
+                    <ThOrden campo="monto" orden={orden} className="text-right">Monto</ThOrden>
+                    <ThOrden campo="estado_version" orden={orden}>Estado versión</ThOrden>
+                    <ThOrden campo="estado_global" orden={orden}>Estado global</ThOrden>
+                    <ThOrden campo="servicio" orden={orden}>Servicio</ThOrden>
                     <th className="table-th text-right">Acciones</th>
                   </tr>
                 </thead>
@@ -747,6 +765,7 @@ export default function Cotizaciones() {
                     return (
                       <tr key={c.id} className="table-row-hover">
                         <td className="table-td"><Link to={`/cotizaciones/${c.id}`} className="font-mono text-brand-700 hover:underline">{c.codigo}</Link></td>
+                        <td className="table-td whitespace-nowrap">{formatFecha(c.date_time_registration)}</td>
                         <td className="table-td">{nombreEdificioDeAscensores(c) || '—'}</td>
                         <td className="table-td">
                           {(() => {
@@ -760,7 +779,7 @@ export default function Cotizaciones() {
                             );
                           })()}
                         </td>
-                        <td className="table-td">{c.subtipo_servicio?.nombre || c.tipo_servicio?.nombre || '—'}</td>
+                        <td className="table-td"><TipoServicioCelda cotizacion={c} /></td>
                         <td className="table-td">v{v?.numero_version || c.version_activa}</td>
                         <td className="table-td text-right">{formatMonto(v?.monto_total, v?.moneda)}</td>
                         <td className="table-td"><span className={`badge ${badgeEstado(v?.estado_version)}`}>{v?.estado_version || '—'}</span></td>
@@ -813,7 +832,10 @@ export default function Cotizaciones() {
                         </div>
                       );
                     })()}
-                    <div className="text-xs text-carbon-500 mt-0.5">{c.subtipo_servicio?.nombre || c.tipo_servicio?.nombre} • v{v?.numero_version}</div>
+                    <div className="mt-1 flex items-start justify-between gap-2 text-sm">
+                      <TipoServicioCelda cotizacion={c} />
+                      <span className="text-xs text-carbon-500 whitespace-nowrap">v{v?.numero_version} • {formatFecha(c.date_time_registration)}</span>
+                    </div>
                     <div className="mt-1.5 flex justify-between text-xs">
                       <span className={`badge ${badgeEstado(v?.estado_version)}`}>{v?.estado_version}</span>
                       <span className="font-medium">{formatMonto(v?.monto_total, v?.moneda)}</span>

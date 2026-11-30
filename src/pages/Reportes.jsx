@@ -7,6 +7,9 @@ import EmptyState from '../components/common/EmptyState.jsx';
 import Pagination from '../components/common/Pagination.jsx';
 import RangeCalendar from '../components/common/RangeCalendar.jsx';
 import DateRangePicker from '../components/common/DateRangePicker.jsx';
+import ThOrden from '../components/common/ThOrden.jsx';
+import { useOrdenLocal } from '../hooks/useOrdenTabla.js';
+import { accesorDe, ordenarFilas, siguienteOrden } from '../utils/ordenTabla.js';
 import { useToast } from '../components/common/Toast.jsx';
 import { useAuth } from '../features/auth/AuthContext.jsx';
 import { formatFecha, formatFechaHora, formatMonto, badgeEstado, codigosAscensores, resumenAscensores, hoyISO } from '../utils/formatters.js';
@@ -166,6 +169,25 @@ export default function Reportes() {
   const [pageSize, setPageSize] = useState(50);
   useEffect(() => { setPage(1); }, [tab.codigo, JSON.stringify(filtros), pageSize]);
 
+  // Orden por columna (pulsando la cabecera). Cada reporte guarda el suyo, así
+  // que cambiar de pestaña no arrastra el orden de otra. Se aplica al dataset
+  // COMPLETO antes de cortar la página —y cambiarlo vuelve a la página 1—; la
+  // analítica sigue leyendo `data` tal cual y las exportaciones salen en el
+  // mismo orden que la pantalla.
+  const [ordenes, setOrdenes] = useState({});
+  const estadoOrden = ordenes[tab.codigo] || SIN_ORDEN;
+  const orden = useMemo(() => ({
+    ...estadoOrden,
+    alternar: (campo) => {
+      setOrdenes(prev => ({ ...prev, [tab.codigo]: siguienteOrden(prev[tab.codigo], campo) }));
+      setPage(1);
+    }
+  }), [estadoOrden, tab.codigo]);
+  const datosOrdenados = useMemo(
+    () => ordenarReporte(tab.codigo, data, estadoOrden),
+    [tab.codigo, data, estadoOrden]
+  );
+
   // Mientras se exporta, la tabla se renderiza completa: tanto el Excel como el
   // PDF se construyen leyendo el <table> del DOM, y una tabla paginada haría
   // que se exportara únicamente la página visible.
@@ -175,9 +197,9 @@ export default function Reportes() {
   const totalFilas = esListaPaginable ? data.length : 0;
   const totalPages = Math.max(1, Math.ceil(totalFilas / pageSize));
   const datosTabla = useMemo(() => {
-    if (!esListaPaginable || exportandoTabla) return data;
-    return data.slice((page - 1) * pageSize, page * pageSize);
-  }, [data, esListaPaginable, exportandoTabla, page, pageSize]);
+    if (!esListaPaginable || exportandoTabla) return datosOrdenados;
+    return datosOrdenados.slice((page - 1) * pageSize, page * pageSize);
+  }, [datosOrdenados, esListaPaginable, exportandoTabla, page, pageSize]);
 
   const printRef = useRef(null);
 
@@ -205,6 +227,9 @@ export default function Reportes() {
     const tabla = printRef.current?.querySelector('table');
     if (!tabla) return null;
     const clon = tabla.cloneNode(true);
+    // Las cabeceras ordenables llevan un botón con flecha: a Excel va solo el título.
+    clon.querySelectorAll('th button').forEach(b => b.replaceWith(b.textContent));
+    clon.querySelectorAll('th[aria-sort]').forEach(th => th.removeAttribute('aria-sort'));
     clon.querySelectorAll('.row-vencido').forEach(tr => tr.setAttribute('style', 'background:#fef2f2'));
     clon.querySelectorAll('[class*="badge-"]').forEach(el => el.setAttribute('style', 'padding:1px 6px;border-radius:4px;font-size:10px;border:1px solid #cbd5e1'));
     // Importes y cantidades salen como celdas NUMÉRICAS (sumables en Excel), no
@@ -546,30 +571,30 @@ ${analisis.length ? `<br/><div class="h">Resumen analítico</div><ul>${analisis.
       <div className="card">
         {loading ? <Loader /> : (
           <div className="overflow-x-auto scroll-thin">
-            {tab.codigo === 'operativos' && Array.isArray(data) && <TablaOperativos data={datosTabla} puedeVerPrecio={puedeVerPrecio} />}
-            {tab.codigo === 'servicios_finalizados' && Array.isArray(data) && <TablaServiciosFinalizados data={datosTabla} puedeVerPrecio={puedeVerPrecio} />}
-            {tab.codigo === 'emergencias_atendidas' && Array.isArray(data) && <TablaEmergencias data={datosTabla} />}
-            {tab.codigo === 'correctivos' && Array.isArray(data) && <TablaCorrectivos data={datosTabla} />}
-            {tab.codigo === 'atenciones_rapidas' && Array.isArray(data) && <TablaAtencionesRapidas data={datosTabla} />}
-            {tab.codigo === 'mantenimientos_cumplidos' && Array.isArray(data) && <TablaMantenimientosCumplidos data={datosTabla} puedeVerPrecio={puedeVerPrecio} />}
-            {tab.codigo === 'mantenimientos_vencidos' && Array.isArray(data) && <TablaMantVencidos data={datosTabla} />}
-            {tab.codigo === 'mantenimientos_por_cliente' && Array.isArray(data) && <TablaMantPorCliente data={datosTabla} />}
-            {tab.codigo === 'mantenimientos_sin_servicio' && Array.isArray(data) && <TablaMantSinServicio data={datosTabla} puedeVerPrecio={puedeVerPrecio} />}
-            {tab.codigo === 'pendientes_cobro' && Array.isArray(data) && <TablaPendientesCobro data={datosTabla} />}
-            {tab.codigo === 'cobros_vencidos' && Array.isArray(data) && <TablaCobrosVencidos data={datosTabla} />}
-            {tab.codigo === 'mora_cliente' && Array.isArray(data) && <TablaMora data={datosTabla} />}
-            {tab.codigo === 'abonos' && Array.isArray(data) && <TablaAbonos data={datosTabla} />}
-            {tab.codigo === 'ingresos_por_banco' && data?.grupos && <TablaIngresosPorBanco data={data} />}
-            {(tab.codigo === 'facturados' || tab.codigo === 'no_facturados') && Array.isArray(data) && <TablaFact data={datosTabla} puedeVerPrecio={puedeVerPrecio} />}
-            {tab.codigo === 'cobros' && Array.isArray(data) && <TablaCobros data={datosTabla} />}
-            {tab.codigo === 'tecnicos' && Array.isArray(data) && <TablaTecnicos data={datosTabla} />}
-            {tab.codigo === 'leads' && data?.leads && <BloqueLeads data={data} />}
-            {tab.codigo === 'ascensores' && Array.isArray(data) && <TablaAscensores data={datosTabla} />}
-            {tab.codigo === 'clientes_estado_edificios' && Array.isArray(data) && <TablaClientesEstadoEdificios data={datosTabla} />}
+            {tab.codigo === 'operativos' && Array.isArray(data) && <TablaOperativos data={datosTabla} orden={orden} puedeVerPrecio={puedeVerPrecio} />}
+            {tab.codigo === 'servicios_finalizados' && Array.isArray(data) && <TablaServiciosFinalizados data={datosTabla} orden={orden} puedeVerPrecio={puedeVerPrecio} />}
+            {tab.codigo === 'emergencias_atendidas' && Array.isArray(data) && <TablaEmergencias data={datosTabla} orden={orden} />}
+            {tab.codigo === 'correctivos' && Array.isArray(data) && <TablaCorrectivos data={datosTabla} orden={orden} />}
+            {tab.codigo === 'atenciones_rapidas' && Array.isArray(data) && <TablaAtencionesRapidas data={datosTabla} orden={orden} />}
+            {tab.codigo === 'mantenimientos_cumplidos' && Array.isArray(data) && <TablaMantenimientosCumplidos data={datosTabla} orden={orden} puedeVerPrecio={puedeVerPrecio} />}
+            {tab.codigo === 'mantenimientos_vencidos' && Array.isArray(data) && <TablaMantVencidos data={datosTabla} orden={orden} />}
+            {tab.codigo === 'mantenimientos_por_cliente' && Array.isArray(data) && <TablaMantPorCliente data={datosTabla} orden={orden} />}
+            {tab.codigo === 'mantenimientos_sin_servicio' && Array.isArray(data) && <TablaMantSinServicio data={datosTabla} orden={orden} puedeVerPrecio={puedeVerPrecio} />}
+            {tab.codigo === 'pendientes_cobro' && Array.isArray(data) && <TablaPendientesCobro data={datosTabla} orden={orden} />}
+            {tab.codigo === 'cobros_vencidos' && Array.isArray(data) && <TablaCobrosVencidos data={datosTabla} orden={orden} />}
+            {tab.codigo === 'mora_cliente' && Array.isArray(data) && <TablaMora data={datosTabla} orden={orden} />}
+            {tab.codigo === 'abonos' && Array.isArray(data) && <TablaAbonos data={datosTabla} orden={orden} />}
+            {tab.codigo === 'ingresos_por_banco' && data?.grupos && <TablaIngresosPorBanco data={datosOrdenados} orden={orden} />}
+            {(tab.codigo === 'facturados' || tab.codigo === 'no_facturados') && Array.isArray(data) && <TablaFact data={datosTabla} orden={orden} puedeVerPrecio={puedeVerPrecio} />}
+            {tab.codigo === 'cobros' && Array.isArray(data) && <TablaCobros data={datosTabla} orden={orden} />}
+            {tab.codigo === 'tecnicos' && Array.isArray(data) && <TablaTecnicos data={datosTabla} orden={orden} />}
+            {tab.codigo === 'leads' && data?.leads && <BloqueLeads data={datosOrdenados} orden={orden} />}
+            {tab.codigo === 'ascensores' && Array.isArray(data) && <TablaAscensores data={datosTabla} orden={orden} />}
+            {tab.codigo === 'clientes_estado_edificios' && Array.isArray(data) && <TablaClientesEstadoEdificios data={datosTabla} orden={orden} />}
             {tab.codigo === 'historial_tecnico_ascensor' && (
               !filtros.id_ascensor
                 ? <EmptyState title="Seleccione un ascensor" subtitle="Use el filtro para ver el historial técnico" />
-                : data ? <HistorialAscensor data={data} puedeVerPrecio={puedeVerPrecio} /> : <EmptyState title="Sin datos" />
+                : data ? <HistorialAscensor data={datosOrdenados} orden={orden} puedeVerPrecio={puedeVerPrecio} /> : <EmptyState title="Sin datos" />
             )}
           </div>
         )}
@@ -585,18 +610,103 @@ ${analisis.length ? `<br/><div class="h">Resumen analítico</div><ul>${analisis.
   );
 }
 
-function TablaOperativos({ data, puedeVerPrecio }) {
+/* ---------- Orden por columna de los reportes ----------
+ * Cada reporte declara sus columnas ordenables (campo → accesor, ver
+ * utils/ordenTabla.js) junto a su tabla, y columnasOrdenReporte() las reúne
+ * por código. El orden se resuelve en Reportes, sobre el dataset completo y
+ * antes de paginar; las tablas solo pintan <ThOrden>. */
+
+const SIN_ORDEN = { campo: null, dir: 'asc' };
+
+/** Técnicos asignados tal como los muestra la celda. */
+const tecnicosDe = (servicio) => servicio?.asignaciones?.map(a => a.tecnico?.nombre).join(', ');
+
+// Urgencia por gravedad y no alfabética: ascendente va de baja a alta.
+const RANGO_URGENCIA = { baja: 1, media: 2, alta: 3 };
+const rangoUrgencia = (fila) => RANGO_URGENCIA[fila?.nivel_urgencia] ?? null;
+
+// Reportes que no son una lista: lo que se ordena es su listado interno.
+const LISTA_INTERNA_REPORTE = {
+  leads: 'leads',
+  ingresos_por_banco: 'grupos',
+  historial_tecnico_ascensor: 'servicios'
+};
+
+/**
+ * `data` ordenado por la columna activa del reporte. Un campo que el reporte
+ * no declara no ordena; en los reportes-objeto se conserva el resto del objeto
+ * (totales, desgloses) y solo se reordena su listado.
+ */
+function ordenarReporte(codigo, data, { campo, dir }) {
+  if (!campo || !data) return data;
+  const columnas = columnasOrdenReporte(codigo);
+  if (!columnas || !Object.prototype.hasOwnProperty.call(columnas, campo)) return data;
+  const valor = accesorDe(columnas[campo], campo);
+  if (Array.isArray(data)) return ordenarFilas(data, valor, dir);
+  const lista = LISTA_INTERNA_REPORTE[codigo];
+  if (!lista || !Array.isArray(data[lista])) return data;
+  return { ...data, [lista]: ordenarFilas(data[lista], valor, dir) };
+}
+
+function columnasOrdenReporte(codigo) {
+  switch (codigo) {
+    case 'operativos': return COLUMNAS_OPERATIVOS;
+    case 'servicios_finalizados': return COLUMNAS_SERVICIOS_FINALIZADOS;
+    case 'emergencias_atendidas': return COLUMNAS_EMERGENCIAS;
+    case 'correctivos': return COLUMNAS_CORRECTIVOS;
+    case 'atenciones_rapidas': return COLUMNAS_ATENCIONES_RAPIDAS;
+    case 'mantenimientos_cumplidos': return COLUMNAS_MANT_CUMPLIDOS;
+    case 'mantenimientos_vencidos': return COLUMNAS_SERVICIO;
+    case 'mantenimientos_por_cliente': return COLUMNAS_MANT_POR_CLIENTE;
+    case 'mantenimientos_sin_servicio': return COLUMNAS_MANT_SIN_SERVICIO;
+    case 'pendientes_cobro': return COLUMNAS_PENDIENTES_COBRO;
+    case 'cobros_vencidos': return COLUMNAS_COBROS_VENCIDOS;
+    case 'mora_cliente': return COLUMNAS_MORA;
+    case 'abonos': return COLUMNAS_ABONOS;
+    case 'ingresos_por_banco': return COLUMNAS_INGRESOS_POR_BANCO;
+    case 'facturados':
+    case 'no_facturados': return COLUMNAS_FACT;
+    case 'cobros': return COLUMNAS_COBROS;
+    case 'tecnicos': return COLUMNAS_TECNICOS;
+    case 'leads': return COLUMNAS_LEADS;
+    case 'ascensores': return COLUMNAS_ASCENSORES;
+    case 'clientes_estado_edificios': return COLUMNAS_EDIFICIOS;
+    case 'historial_tecnico_ascensor': return COLUMNAS_HISTORIAL_SERVICIOS;
+    default: return null;
+  }
+}
+
+// Columnas comunes de los listados de servicios. «Ascensor» ordena por el
+// primer código, el que encabeza la celda («ASC-1 (+2)»).
+const COLUMNAS_SERVICIO = {
+  codigo: 'codigo',
+  cliente: 'cliente.nombre',
+  ascensor: s => codigosAscensores(s)[0],
+  tipo: 'tipo_servicio.nombre',
+  fecha: 'fecha_programada',
+  tecnicos: tecnicosDe,
+  estado: 'estado_servicio',
+  precio: 'precio_interno'
+};
+
+const COLUMNAS_OPERATIVOS = {
+  ...COLUMNAS_SERVICIO,
+  cobrado: 'cobro.total_abonado',
+  falta: 'cobro.saldo_pendiente'
+};
+
+function TablaOperativos({ data, orden, puedeVerPrecio }) {
   if (data.length === 0) return <EmptyState title="Sin registros" />;
   return (
     <table className="table-base">
       <thead><tr>
-        <th className="table-th">Código</th><th className="table-th">Cliente</th>
-        <th className="table-th">Ascensor</th><th className="table-th">Tipo</th>
-        <th className="table-th">Fecha</th><th className="table-th">Técnicos</th>
-        <th className="table-th">Estado</th>
-        {puedeVerPrecio && <th className="table-th text-right">Precio</th>}
-        {puedeVerPrecio && <th className="table-th text-right">Cobrado</th>}
-        {puedeVerPrecio && <th className="table-th text-right">Falta pagar</th>}
+        <ThOrden campo="codigo" orden={orden}>Código</ThOrden><ThOrden campo="cliente" orden={orden}>Cliente</ThOrden>
+        <ThOrden campo="ascensor" orden={orden}>Ascensor</ThOrden><ThOrden campo="tipo" orden={orden}>Tipo</ThOrden>
+        <ThOrden campo="fecha" orden={orden}>Fecha</ThOrden><ThOrden campo="tecnicos" orden={orden}>Técnicos</ThOrden>
+        <ThOrden campo="estado" orden={orden}>Estado</ThOrden>
+        {puedeVerPrecio && <ThOrden campo="precio" orden={orden} className="text-right">Precio</ThOrden>}
+        {puedeVerPrecio && <ThOrden campo="cobrado" orden={orden} className="text-right">Cobrado</ThOrden>}
+        {puedeVerPrecio && <ThOrden campo="falta" orden={orden} className="text-right">Falta pagar</ThOrden>}
       </tr></thead>
       <tbody className="divide-y divide-slate-100">
         {data.map((s, idx) => (
@@ -606,7 +716,7 @@ function TablaOperativos({ data, puedeVerPrecio }) {
             <td className="table-td font-mono text-xs" title={codigosAscensores(s).join(', ')}>{resumenAscensores(s)}</td>
             <td className="table-td text-xs">{s.tipo_servicio?.nombre}</td>
             <td className="table-td text-xs">{formatFecha(s.fecha_programada)}</td>
-            <td className="table-td text-xs">{s.asignaciones?.map(a => a.tecnico?.nombre).join(', ') || '—'}</td>
+            <td className="table-td text-xs">{tecnicosDe(s) || '—'}</td>
             <td className="table-td"><span className={badgeEstado(s.estado_servicio)}>{s.estado_servicio}</span></td>
             {puedeVerPrecio && <td className="table-td text-right font-mono">{formatMonto(s.precio_interno, s.moneda)}</td>}
             {puedeVerPrecio && <td className="table-td text-right font-mono">{s.cobro ? formatMonto(s.cobro.total_abonado, s.cobro.moneda || s.moneda) : '—'}</td>}
@@ -618,16 +728,29 @@ function TablaOperativos({ data, puedeVerPrecio }) {
   );
 }
 
-function TablaServiciosFinalizados({ data, puedeVerPrecio }) {
+// «Cliente / Ascensor» ordena por el cliente, el dato de arriba.
+const COLUMNAS_SERVICIOS_FINALIZADOS = {
+  realizacion: 'fecha_realizacion',
+  codigo: 'servicio.codigo',
+  cliente: 'servicio.cliente.nombre',
+  tipo: 'servicio.tipo_servicio.nombre',
+  tecnicos: r => tecnicosDe(r.servicio),
+  estado_admin: 'estado_administrativo',
+  cobro: 'estado_cobro',
+  factura: 'estado_facturacion',
+  precio: 'servicio.precio_interno'
+};
+
+function TablaServiciosFinalizados({ data, orden, puedeVerPrecio }) {
   if (data.length === 0) return <EmptyState title="Sin servicios finalizados" />;
   return (
     <table className="table-base">
       <thead><tr>
-        <th className="table-th">Realización</th><th className="table-th">Código</th>
-        <th className="table-th">Cliente / Ascensor</th><th className="table-th">Tipo</th>
-        <th className="table-th">Técnicos</th><th className="table-th">Estado admin</th>
-        <th className="table-th">Cobro</th><th className="table-th">Factura</th>
-        {puedeVerPrecio && <th className="table-th text-right">Precio</th>}
+        <ThOrden campo="realizacion" orden={orden}>Realización</ThOrden><ThOrden campo="codigo" orden={orden}>Código</ThOrden>
+        <ThOrden campo="cliente" orden={orden}>Cliente / Ascensor</ThOrden><ThOrden campo="tipo" orden={orden}>Tipo</ThOrden>
+        <ThOrden campo="tecnicos" orden={orden}>Técnicos</ThOrden><ThOrden campo="estado_admin" orden={orden}>Estado admin</ThOrden>
+        <ThOrden campo="cobro" orden={orden}>Cobro</ThOrden><ThOrden campo="factura" orden={orden}>Factura</ThOrden>
+        {puedeVerPrecio && <ThOrden campo="precio" orden={orden} className="text-right">Precio</ThOrden>}
       </tr></thead>
       <tbody className="divide-y divide-slate-100">
         {data.map((r, idx) => (
@@ -636,7 +759,7 @@ function TablaServiciosFinalizados({ data, puedeVerPrecio }) {
             <td className="table-td font-mono text-xs">{r.servicio?.codigo}</td>
             <td className="table-td text-xs"><div>{r.servicio?.cliente?.nombre}</div><div className="font-mono text-slate-500" title={codigosAscensores(r.servicio).join(', ')}>{resumenAscensores(r.servicio)}</div></td>
             <td className="table-td text-xs">{r.servicio?.tipo_servicio?.nombre}</td>
-            <td className="table-td text-xs">{r.servicio?.asignaciones?.map(a => a.tecnico?.nombre).join(', ') || '—'}</td>
+            <td className="table-td text-xs">{tecnicosDe(r.servicio) || '—'}</td>
             <td className="table-td"><span className={badgeEstado(r.estado_administrativo)}>{r.estado_administrativo}</span></td>
             <td className="table-td"><span className={badgeEstado(r.estado_cobro)}>{r.estado_cobro}</span></td>
             <td className="table-td"><span className={badgeEstado(r.estado_facturacion)}>{r.estado_facturacion}</span></td>
@@ -648,15 +771,26 @@ function TablaServiciosFinalizados({ data, puedeVerPrecio }) {
   );
 }
 
-function TablaEmergencias({ data }) {
+const COLUMNAS_EMERGENCIAS = {
+  reportada: 'fecha_reporte',
+  cliente: 'cliente.nombre',
+  ascensor: 'ascensor.codigo',
+  motivo: 'motivo',
+  urgencia: rangoUrgencia,
+  estado: 'estado_emergencia',
+  servicio: 'servicio.codigo',
+  tecnicos: e => tecnicosDe(e.servicio)
+};
+
+function TablaEmergencias({ data, orden }) {
   if (data.length === 0) return <EmptyState title="Sin emergencias" />;
   return (
     <table className="table-base">
       <thead><tr>
-        <th className="table-th">Reportada</th><th className="table-th">Cliente</th>
-        <th className="table-th">Ascensor</th><th className="table-th">Motivo</th>
-        <th className="table-th">Urgencia</th><th className="table-th">Estado</th>
-        <th className="table-th">Servicio</th><th className="table-th">Técnicos</th>
+        <ThOrden campo="reportada" orden={orden}>Reportada</ThOrden><ThOrden campo="cliente" orden={orden}>Cliente</ThOrden>
+        <ThOrden campo="ascensor" orden={orden}>Ascensor</ThOrden><ThOrden campo="motivo" orden={orden}>Motivo</ThOrden>
+        <ThOrden campo="urgencia" orden={orden}>Urgencia</ThOrden><ThOrden campo="estado" orden={orden}>Estado</ThOrden>
+        <ThOrden campo="servicio" orden={orden}>Servicio</ThOrden><ThOrden campo="tecnicos" orden={orden}>Técnicos</ThOrden>
       </tr></thead>
       <tbody className="divide-y divide-slate-100">
         {data.map((e, idx) => (
@@ -668,7 +802,7 @@ function TablaEmergencias({ data }) {
             <td className="table-td"><span className={e.nivel_urgencia === 'alta' ? 'badge-red' : 'badge-amber'}>{e.nivel_urgencia}</span></td>
             <td className="table-td"><span className={badgeEstado(e.estado_emergencia)}>{e.estado_emergencia}</span></td>
             <td className="table-td font-mono text-xs">{e.servicio?.codigo || '—'}</td>
-            <td className="table-td text-xs">{e.servicio?.asignaciones?.map(a => a.tecnico?.nombre).join(', ') || '—'}</td>
+            <td className="table-td text-xs">{tecnicosDe(e.servicio) || '—'}</td>
           </tr>
         ))}
       </tbody>
@@ -676,15 +810,21 @@ function TablaEmergencias({ data }) {
   );
 }
 
-function TablaCorrectivos({ data }) {
+const COLUMNAS_CORRECTIVOS = {
+  ...COLUMNAS_EMERGENCIAS,
+  motivo: 'falla',
+  estado: 'estado_correctivo'
+};
+
+function TablaCorrectivos({ data, orden }) {
   if (data.length === 0) return <EmptyState title="Sin correctivos" />;
   return (
     <table className="table-base">
       <thead><tr>
-        <th className="table-th">Reportado</th><th className="table-th">Cliente</th>
-        <th className="table-th">Ascensor</th><th className="table-th">Motivo</th>
-        <th className="table-th">Urgencia</th><th className="table-th">Estado</th>
-        <th className="table-th">Servicio</th><th className="table-th">Técnicos</th>
+        <ThOrden campo="reportada" orden={orden}>Reportado</ThOrden><ThOrden campo="cliente" orden={orden}>Cliente</ThOrden>
+        <ThOrden campo="ascensor" orden={orden}>Ascensor</ThOrden><ThOrden campo="motivo" orden={orden}>Motivo</ThOrden>
+        <ThOrden campo="urgencia" orden={orden}>Urgencia</ThOrden><ThOrden campo="estado" orden={orden}>Estado</ThOrden>
+        <ThOrden campo="servicio" orden={orden}>Servicio</ThOrden><ThOrden campo="tecnicos" orden={orden}>Técnicos</ThOrden>
       </tr></thead>
       <tbody className="divide-y divide-slate-100">
         {data.map((c, idx) => (
@@ -696,7 +836,7 @@ function TablaCorrectivos({ data }) {
             <td className="table-td"><span className={c.nivel_urgencia === 'alta' ? 'badge-red' : 'badge-amber'}>{c.nivel_urgencia}</span></td>
             <td className="table-td"><span className={badgeEstado(c.estado_correctivo)}>{c.estado_correctivo}</span></td>
             <td className="table-td font-mono text-xs">{c.servicio?.codigo || '—'}</td>
-            <td className="table-td text-xs">{c.servicio?.asignaciones?.map(a => a.tecnico?.nombre).join(', ') || '—'}</td>
+            <td className="table-td text-xs">{tecnicosDe(c.servicio) || '—'}</td>
           </tr>
         ))}
       </tbody>
@@ -704,16 +844,28 @@ function TablaCorrectivos({ data }) {
   );
 }
 
-function TablaAtencionesRapidas({ data }) {
+const COLUMNAS_ATENCIONES_RAPIDAS = {
+  recibida: 'date_time_registration',
+  contacto: 'nombre_contacto',
+  telefono: 'telefono',
+  cliente: 'cliente.nombre',
+  ascensor: 'ascensor.codigo',
+  tipo_solicitud: 'tipo_solicitud',
+  urgencia: rangoUrgencia,
+  estado: 'estado_atencion',
+  servicio: 'id_servicio_convertido'
+};
+
+function TablaAtencionesRapidas({ data, orden }) {
   if (data.length === 0) return <EmptyState title="Sin atenciones rápidas" />;
   return (
     <table className="table-base">
       <thead><tr>
-        <th className="table-th">Recibida</th><th className="table-th">Contacto</th>
-        <th className="table-th">Teléfono</th><th className="table-th">Cliente</th>
-        <th className="table-th">Ascensor</th><th className="table-th">Tipo solicitud</th>
-        <th className="table-th">Urgencia</th><th className="table-th">Estado</th>
-        <th className="table-th">Servicio</th>
+        <ThOrden campo="recibida" orden={orden}>Recibida</ThOrden><ThOrden campo="contacto" orden={orden}>Contacto</ThOrden>
+        <ThOrden campo="telefono" orden={orden}>Teléfono</ThOrden><ThOrden campo="cliente" orden={orden}>Cliente</ThOrden>
+        <ThOrden campo="ascensor" orden={orden}>Ascensor</ThOrden><ThOrden campo="tipo_solicitud" orden={orden}>Tipo solicitud</ThOrden>
+        <ThOrden campo="urgencia" orden={orden}>Urgencia</ThOrden><ThOrden campo="estado" orden={orden}>Estado</ThOrden>
+        <ThOrden campo="servicio" orden={orden}>Servicio</ThOrden>
       </tr></thead>
       <tbody className="divide-y divide-slate-100">
         {data.map((a, idx) => (
@@ -734,15 +886,20 @@ function TablaAtencionesRapidas({ data }) {
   );
 }
 
-function TablaMantenimientosCumplidos({ data, puedeVerPrecio }) {
+/** Frecuencia del plan tal como la muestra la celda. */
+const frecuenciaDe = (s) => (s.mantenimiento_plan?.tipo_plan === 'eventual' ? 'Eventual' : s.mantenimiento_plan?.frecuencia);
+
+const COLUMNAS_MANT_CUMPLIDOS = { ...COLUMNAS_SERVICIO, frecuencia: frecuenciaDe };
+
+function TablaMantenimientosCumplidos({ data, orden, puedeVerPrecio }) {
   if (data.length === 0) return <EmptyState title="Sin mantenimientos cumplidos" />;
   return (
     <table className="table-base">
       <thead><tr>
-        <th className="table-th">Código</th><th className="table-th">Cliente</th>
-        <th className="table-th">Ascensor</th><th className="table-th">Tipo</th>
-        <th className="table-th">Fecha programada</th><th className="table-th">Frecuencia</th>
-        <th className="table-th">Estado</th>{puedeVerPrecio && <th className="table-th text-right">Precio</th>}
+        <ThOrden campo="codigo" orden={orden}>Código</ThOrden><ThOrden campo="cliente" orden={orden}>Cliente</ThOrden>
+        <ThOrden campo="ascensor" orden={orden}>Ascensor</ThOrden><ThOrden campo="tipo" orden={orden}>Tipo</ThOrden>
+        <ThOrden campo="fecha" orden={orden}>Fecha programada</ThOrden><ThOrden campo="frecuencia" orden={orden}>Frecuencia</ThOrden>
+        <ThOrden campo="estado" orden={orden}>Estado</ThOrden>{puedeVerPrecio && <ThOrden campo="precio" orden={orden} className="text-right">Precio</ThOrden>}
       </tr></thead>
       <tbody className="divide-y divide-slate-100">
         {data.map((s, idx) => (
@@ -752,7 +909,7 @@ function TablaMantenimientosCumplidos({ data, puedeVerPrecio }) {
             <td className="table-td font-mono text-xs" title={codigosAscensores(s).join(', ')}>{resumenAscensores(s)}</td>
             <td className="table-td text-xs">{s.tipo_servicio?.nombre}</td>
             <td className="table-td text-xs">{formatFecha(s.fecha_programada)}</td>
-            <td className="table-td text-xs">{s.mantenimiento_plan?.tipo_plan === 'eventual' ? 'Eventual' : (s.mantenimiento_plan?.frecuencia || '—')}</td>
+            <td className="table-td text-xs">{frecuenciaDe(s) || '—'}</td>
             <td className="table-td"><span className={badgeEstado(s.estado_servicio)}>{s.estado_servicio}</span></td>
             {puedeVerPrecio && <td className="table-td text-right font-mono">{formatMonto(s.precio_interno, s.moneda)}</td>}
           </tr>
@@ -762,11 +919,15 @@ function TablaMantenimientosCumplidos({ data, puedeVerPrecio }) {
   );
 }
 
-function TablaMantVencidos({ data }) {
+function TablaMantVencidos({ data, orden }) {
   if (data.length === 0) return <EmptyState title="Sin mantenimientos vencidos" />;
   return (
     <table className="table-base">
-      <thead><tr><th className="table-th">Código</th><th className="table-th">Cliente</th><th className="table-th">Ascensor</th><th className="table-th">Fecha programada</th><th className="table-th">Estado</th></tr></thead>
+      <thead><tr>
+        <ThOrden campo="codigo" orden={orden}>Código</ThOrden><ThOrden campo="cliente" orden={orden}>Cliente</ThOrden>
+        <ThOrden campo="ascensor" orden={orden}>Ascensor</ThOrden><ThOrden campo="fecha" orden={orden}>Fecha programada</ThOrden>
+        <ThOrden campo="estado" orden={orden}>Estado</ThOrden>
+      </tr></thead>
       <tbody className="divide-y divide-slate-100">
         {data.map((s, idx) => (
           <tr key={s.id ?? `row-${idx}`} className="row-vencido">
@@ -782,14 +943,44 @@ function TablaMantVencidos({ data }) {
   );
 }
 
-function TablaMantPorCliente({ data }) {
+// Filas de cliente. «Gratuitos» no tiene valor en la fila del cliente (pinta
+// «—»), así que con esa columna solo se reordenan los planes de cada cliente.
+const COLUMNAS_MANT_POR_CLIENTE = {
+  cliente: 'cliente_nombre',
+  programados: 'programados',
+  realizados: 'realizados',
+  faltan: 'faltan',
+  en_curso: 'en_curso',
+  cancelados: 'cancelados',
+  gratuitos: () => null
+};
+
+// Subfilas de plan, ordenadas dentro de su cliente por la misma columna:
+// la primera columna por el ascensor (el dato de arriba) y «Gratuitos» por
+// los ejecutados («ejecutados/cupo»).
+const COLUMNAS_PLAN_DE_CLIENTE = {
+  ...COLUMNAS_MANT_POR_CLIENTE,
+  cliente: 'ascensor_codigo',
+  gratuitos: 'gratuitos_ejecutados'
+};
+
+function TablaMantPorCliente({ data, orden }) {
   const [expandido, setExpandido] = useState(() => new Set());
 
   // Al cambiar el dataset (p. ej. al filtrar por cliente): si queda un solo
   // cliente se expande automáticamente; si hay varios, todos colapsados.
+  // Depende del CONJUNTO de clientes y no del arreglo: reordenar por columna
+  // no debe plegar lo que el usuario ya abrió.
+  const claveClientes = data.map(c => c.id_cliente).sort().join('|');
   useEffect(() => {
     setExpandido(data.length === 1 ? new Set([data[0].id_cliente]) : new Set());
-  }, [data]);
+  }, [claveClientes]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const planesDe = (cli) => {
+    const planes = cli.planes || [];
+    if (!orden.campo || !Object.prototype.hasOwnProperty.call(COLUMNAS_PLAN_DE_CLIENTE, orden.campo)) return planes;
+    return ordenarFilas(planes, accesorDe(COLUMNAS_PLAN_DE_CLIENTE[orden.campo], orden.campo), orden.dir);
+  };
 
   if (data.length === 0) return <EmptyState title="Sin planes de mantenimiento" subtitle="Ajuste el cliente o el rango de fechas." />;
 
@@ -806,13 +997,13 @@ function TablaMantPorCliente({ data }) {
   return (
     <table className="table-base">
       <thead><tr>
-        <th className="table-th">Cliente / Plan</th>
-        <th className="table-th text-center">Programados</th>
-        <th className="table-th text-center">Realizados</th>
-        <th className="table-th text-center">Faltan</th>
-        <th className="table-th text-center">En curso</th>
-        <th className="table-th text-center">Cancelados</th>
-        <th className="table-th text-center">Gratuitos</th>
+        <ThOrden campo="cliente" orden={orden}>Cliente / Plan</ThOrden>
+        <ThOrden campo="programados" orden={orden} className="text-center">Programados</ThOrden>
+        <ThOrden campo="realizados" orden={orden} className="text-center">Realizados</ThOrden>
+        <ThOrden campo="faltan" orden={orden} className="text-center">Faltan</ThOrden>
+        <ThOrden campo="en_curso" orden={orden} className="text-center">En curso</ThOrden>
+        <ThOrden campo="cancelados" orden={orden} className="text-center">Cancelados</ThOrden>
+        <ThOrden campo="gratuitos" orden={orden} className="text-center">Gratuitos</ThOrden>
       </tr></thead>
       <tbody className="divide-y divide-slate-100">
         {data.map((cli, idx) => {
@@ -832,7 +1023,7 @@ function TablaMantPorCliente({ data }) {
                 <td className="table-td text-center font-mono text-xs text-slate-500" {...celdaNumerica(cli.cancelados, FORMATO_EXCEL.entero)}>{cli.cancelados}</td>
                 <td className="table-td text-center text-xs text-slate-400">—</td>
               </tr>
-              {(cli.planes || []).map(plan => (
+              {planesDe(cli).map(plan => (
                 <tr key={`${cli.id_cliente}-${plan.id_plan}`} className={abierto ? '' : 'hidden'}>
                   <td className="table-td text-xs pl-8">
                     <div className="font-mono text-slate-700">{plan.ascensor_codigo || '—'}</div>
@@ -857,18 +1048,30 @@ function TablaMantPorCliente({ data }) {
   );
 }
 
-function TablaMantSinServicio({ data, puedeVerPrecio }) {
+// «Ascensor» por el código (la ubicación va debajo); «Plan» por tipo y
+// frecuencia, como se lee en la celda.
+const COLUMNAS_MANT_SIN_SERVICIO = {
+  fecha: 'fecha_programada',
+  cliente: 'cliente.nombre',
+  ascensor: 'ascensor.codigo',
+  tipo: 'tipo_servicio.nombre',
+  plan: e => [e.tipo_plan, e.frecuencia].filter(Boolean).join(' · '),
+  precio: 'precio',
+  estado: e => (e.vencido ? 'Vencido sin crear' : 'Programado')
+};
+
+function TablaMantSinServicio({ data, orden, puedeVerPrecio }) {
   if (data.length === 0) return <EmptyState title="Sin mantenimientos programados sin servicio" subtitle="Todos los eventos programados ya tienen servicio creado." />;
   return (
     <table className="table-base">
       <thead><tr>
-        <th className="table-th">Fecha programada</th>
-        <th className="table-th">Cliente</th>
-        <th className="table-th">Ascensor</th>
-        <th className="table-th">Tipo de servicio</th>
-        <th className="table-th">Plan</th>
-        {puedeVerPrecio && <th className="table-th text-right">Precio</th>}
-        <th className="table-th text-center">Estado</th>
+        <ThOrden campo="fecha" orden={orden}>Fecha programada</ThOrden>
+        <ThOrden campo="cliente" orden={orden}>Cliente</ThOrden>
+        <ThOrden campo="ascensor" orden={orden}>Ascensor</ThOrden>
+        <ThOrden campo="tipo" orden={orden}>Tipo de servicio</ThOrden>
+        <ThOrden campo="plan" orden={orden}>Plan</ThOrden>
+        {puedeVerPrecio && <ThOrden campo="precio" orden={orden} className="text-right">Precio</ThOrden>}
+        <ThOrden campo="estado" orden={orden} className="text-center">Estado</ThOrden>
       </tr></thead>
       <tbody className="divide-y divide-slate-100">
         {data.map((e, idx) => (
@@ -894,14 +1097,28 @@ function TablaMantSinServicio({ data, puedeVerPrecio }) {
   );
 }
 
-function TablaPendientesCobro({ data }) {
+// Columnas comunes de los listados de cobros.
+const COLUMNAS_COBRO = {
+  cliente: 'cliente.nombre',
+  servicio: 'servicio.codigo',
+  saldo: 'saldo_pendiente'
+};
+
+const COLUMNAS_PENDIENTES_COBRO = {
+  ...COLUMNAS_COBRO,
+  tipo: 'servicio.tipo_servicio.nombre',
+  monto: 'monto_total',
+  estado: 'estado_cobro'
+};
+
+function TablaPendientesCobro({ data, orden }) {
   if (data.length === 0) return <EmptyState title="Sin pendientes de cobro" />;
   return (
     <table className="table-base">
       <thead><tr>
-        <th className="table-th">Cliente</th><th className="table-th">Servicio</th>
-        <th className="table-th">Tipo</th><th className="table-th text-right">Monto</th>
-        <th className="table-th text-right">Saldo</th><th className="table-th">Estado cobro</th>
+        <ThOrden campo="cliente" orden={orden}>Cliente</ThOrden><ThOrden campo="servicio" orden={orden}>Servicio</ThOrden>
+        <ThOrden campo="tipo" orden={orden}>Tipo</ThOrden><ThOrden campo="monto" orden={orden} className="text-right">Monto</ThOrden>
+        <ThOrden campo="saldo" orden={orden} className="text-right">Saldo</ThOrden><ThOrden campo="estado" orden={orden}>Estado cobro</ThOrden>
       </tr></thead>
       <tbody className="divide-y divide-slate-100">
         {data.map((c, idx) => (
@@ -919,14 +1136,21 @@ function TablaPendientesCobro({ data }) {
   );
 }
 
-function TablaCobrosVencidos({ data }) {
+const COLUMNAS_COBROS_VENCIDOS = {
+  ...COLUMNAS_COBRO,
+  vencimiento: 'fecha_proximo_abono',
+  dias: 'dias_vencido',
+  estado: c => (c.en_mora ? 'En mora' : 'Vencido')
+};
+
+function TablaCobrosVencidos({ data, orden }) {
   if (data.length === 0) return <EmptyState title="Sin cobros vencidos" />;
   return (
     <table className="table-base">
       <thead><tr>
-        <th className="table-th">Cliente</th><th className="table-th">Servicio</th>
-        <th className="table-th">Vencimiento</th><th className="table-th text-center">Días vencido</th>
-        <th className="table-th text-right">Saldo</th><th className="table-th">Estado</th>
+        <ThOrden campo="cliente" orden={orden}>Cliente</ThOrden><ThOrden campo="servicio" orden={orden}>Servicio</ThOrden>
+        <ThOrden campo="vencimiento" orden={orden}>Vencimiento</ThOrden><ThOrden campo="dias" orden={orden} className="text-center">Días vencido</ThOrden>
+        <ThOrden campo="saldo" orden={orden} className="text-right">Saldo</ThOrden><ThOrden campo="estado" orden={orden}>Estado</ThOrden>
       </tr></thead>
       <tbody className="divide-y divide-slate-100">
         {data.map((c, idx) => (
@@ -944,11 +1168,22 @@ function TablaCobrosVencidos({ data }) {
   );
 }
 
-function TablaCobros({ data }) {
+const COLUMNAS_COBROS = {
+  ...COLUMNAS_COBRO,
+  total: 'monto_total',
+  abonado: 'total_abonado',
+  estado: 'estado_cobro'
+};
+
+function TablaCobros({ data, orden }) {
   if (data.length === 0) return <EmptyState title="Sin cobros" />;
   return (
     <table className="table-base">
-      <thead><tr><th className="table-th">Cliente</th><th className="table-th">Servicio</th><th className="table-th text-right">Total</th><th className="table-th text-right">Abonado</th><th className="table-th text-right">Saldo</th><th className="table-th">Estado</th></tr></thead>
+      <thead><tr>
+        <ThOrden campo="cliente" orden={orden}>Cliente</ThOrden><ThOrden campo="servicio" orden={orden}>Servicio</ThOrden>
+        <ThOrden campo="total" orden={orden} className="text-right">Total</ThOrden><ThOrden campo="abonado" orden={orden} className="text-right">Abonado</ThOrden>
+        <ThOrden campo="saldo" orden={orden} className="text-right">Saldo</ThOrden><ThOrden campo="estado" orden={orden}>Estado</ThOrden>
+      </tr></thead>
       <tbody className="divide-y divide-slate-100">
         {data.map((c, idx) => (
           <tr key={c.id ?? `row-${idx}`}>
@@ -965,18 +1200,32 @@ function TablaCobros({ data }) {
   );
 }
 
-function TablaMora({ data }) {
+/** Texto de la columna «Detalle» de la mora: servicios con su saldo. */
+const detalleMora = (g) => (g.servicios || []).map(s => `${s.codigo} (${formatMonto(s.saldo)})`).join(' · ');
+
+// «Detalle» ordena por su texto, es decir, por el primer servicio listado.
+const COLUMNAS_MORA = {
+  cliente: 'cliente.nombre',
+  casos: 'casos',
+  saldo: 'total_saldo',
+  detalle: detalleMora
+};
+
+function TablaMora({ data, orden }) {
   if (data.length === 0) return <EmptyState title="Sin clientes en mora" />;
   return (
     <table className="table-base">
-      <thead><tr><th className="table-th">Cliente</th><th className="table-th text-center">Casos</th><th className="table-th text-right">Saldo total</th><th className="table-th">Detalle</th></tr></thead>
+      <thead><tr>
+        <ThOrden campo="cliente" orden={orden}>Cliente</ThOrden><ThOrden campo="casos" orden={orden} className="text-center">Casos</ThOrden>
+        <ThOrden campo="saldo" orden={orden} className="text-right">Saldo total</ThOrden><ThOrden campo="detalle" orden={orden}>Detalle</ThOrden>
+      </tr></thead>
       <tbody className="divide-y divide-slate-100">
         {data.map((g, idx) => (
           <tr key={idx}>
             <td className="table-td">{g.cliente?.nombre}</td>
             <td className="table-td text-center" {...celdaNumerica(g.casos, FORMATO_EXCEL.entero)}>{g.casos}</td>
             <td className="table-td text-right font-mono font-medium text-rose-700">{formatMonto(g.total_saldo)}</td>
-            <td className="table-td text-xs">{(g.servicios || []).map(s => `${s.codigo} (${formatMonto(s.saldo)})`).join(' · ')}</td>
+            <td className="table-td text-xs">{detalleMora(g)}</td>
           </tr>
         ))}
       </tbody>
@@ -984,11 +1233,24 @@ function TablaMora({ data }) {
   );
 }
 
-function TablaFact({ data, puedeVerPrecio }) {
+const COLUMNAS_FACT = {
+  codigo: 'servicio.codigo',
+  cliente: 'servicio.cliente.nombre',
+  fecha: 'fecha_realizacion',
+  precio: 'servicio.precio_interno',
+  estado: 'estado_facturacion'
+};
+
+function TablaFact({ data, orden, puedeVerPrecio }) {
   if (data.length === 0) return <EmptyState title="Sin registros" />;
   return (
     <table className="table-base">
-      <thead><tr><th className="table-th">Código</th><th className="table-th">Cliente</th><th className="table-th">Fecha</th>{puedeVerPrecio && <th className="table-th text-right">Precio</th>}<th className="table-th">Estado factura</th></tr></thead>
+      <thead><tr>
+        <ThOrden campo="codigo" orden={orden}>Código</ThOrden><ThOrden campo="cliente" orden={orden}>Cliente</ThOrden>
+        <ThOrden campo="fecha" orden={orden}>Fecha</ThOrden>
+        {puedeVerPrecio && <ThOrden campo="precio" orden={orden} className="text-right">Precio</ThOrden>}
+        <ThOrden campo="estado" orden={orden}>Estado factura</ThOrden>
+      </tr></thead>
       <tbody className="divide-y divide-slate-100">
         {data.map((r, i) => (
           <tr key={r.id != null ? `r-${r.id}-${i}` : `idx-${i}`}>
@@ -1004,11 +1266,23 @@ function TablaFact({ data, puedeVerPrecio }) {
   );
 }
 
-function TablaAbonos({ data }) {
+const COLUMNAS_ABONOS = {
+  fecha: 'fecha_pago',
+  cliente: 'cobro.cliente.nombre',
+  servicio: 'cobro.servicio.codigo',
+  metodo: 'metodo_pago',
+  monto: 'monto'
+};
+
+function TablaAbonos({ data, orden }) {
   if (data.length === 0) return <EmptyState title="Sin abonos" />;
   return (
     <table className="table-base">
-      <thead><tr><th className="table-th">Fecha</th><th className="table-th">Cliente</th><th className="table-th">Servicio</th><th className="table-th">Método</th><th className="table-th text-right">Monto</th></tr></thead>
+      <thead><tr>
+        <ThOrden campo="fecha" orden={orden}>Fecha</ThOrden><ThOrden campo="cliente" orden={orden}>Cliente</ThOrden>
+        <ThOrden campo="servicio" orden={orden}>Servicio</ThOrden><ThOrden campo="metodo" orden={orden}>Método</ThOrden>
+        <ThOrden campo="monto" orden={orden} className="text-right">Monto</ThOrden>
+      </tr></thead>
       <tbody className="divide-y divide-slate-100">
         {data.map((p, idx) => (
           <tr key={p.id ?? `row-${idx}`}>
@@ -1024,19 +1298,31 @@ function TablaAbonos({ data }) {
   );
 }
 
-function TablaIngresosPorBanco({ data }) {
+// «N° Cuenta» por el número (el CCI va debajo). «Detalle» no ordena: es el
+// desplegable de pagos y su cantidad ya es la columna «Pagos».
+const COLUMNAS_INGRESOS_POR_BANCO = {
+  banco: 'etiqueta',
+  tipo: 'tipo_cuenta',
+  numero: 'numero_cuenta',
+  titular: 'titular',
+  moneda: g => etiquetaMoneda(g.moneda),
+  pagos: 'cantidad_pagos',
+  total: 'total'
+};
+
+function TablaIngresosPorBanco({ data, orden }) {
   const grupos = data?.grupos || [];
   if (grupos.length === 0) return <EmptyState title="Sin ingresos en el rango seleccionado" />;
   return (
     <table className="table-base">
       <thead><tr>
-        <th className="table-th">Banco / Cuenta</th>
-        <th className="table-th">Tipo</th>
-        <th className="table-th">N° Cuenta</th>
-        <th className="table-th">Titular</th>
-        <th className="table-th text-center">Moneda</th>
-        <th className="table-th text-center">Pagos</th>
-        <th className="table-th text-right">Total recibido</th>
+        <ThOrden campo="banco" orden={orden}>Banco / Cuenta</ThOrden>
+        <ThOrden campo="tipo" orden={orden}>Tipo</ThOrden>
+        <ThOrden campo="numero" orden={orden}>N° Cuenta</ThOrden>
+        <ThOrden campo="titular" orden={orden}>Titular</ThOrden>
+        <ThOrden campo="moneda" orden={orden} className="text-center">Moneda</ThOrden>
+        <ThOrden campo="pagos" orden={orden} className="text-center">Pagos</ThOrden>
+        <ThOrden campo="total" orden={orden} className="text-right">Total recibido</ThOrden>
         <th className="table-th">Detalle</th>
       </tr></thead>
       <tbody className="divide-y divide-slate-100">
@@ -1054,26 +1340,7 @@ function TablaIngresosPorBanco({ data }) {
             <td className="table-td text-xs">
               <details>
                 <summary className="cursor-pointer text-brand-600 hover:underline">Ver pagos ({g.pagos.length})</summary>
-                <table className="mt-2 w-full">
-                  <thead><tr className="text-[10px] text-slate-500">
-                    <th className="text-left py-1">Fecha</th>
-                    <th className="text-left py-1">Cliente</th>
-                    <th className="text-left py-1">Servicio</th>
-                    <th className="text-left py-1">Método</th>
-                    <th className="text-right py-1">Monto</th>
-                  </tr></thead>
-                  <tbody>
-                    {g.pagos.map(p => (
-                      <tr key={p.id} className="border-t border-slate-100">
-                        <td className="py-1 text-[11px]">{formatFecha(p.fecha_pago)}</td>
-                        <td className="py-1 text-[11px]">{p.cliente?.nombre || '—'}</td>
-                        <td className="py-1 font-mono text-[11px]">{p.servicio?.codigo || '—'}</td>
-                        <td className="py-1 text-[11px]">{p.metodo_pago}</td>
-                        <td className="py-1 text-right font-mono text-[11px] text-emerald-700">{formatMonto(p.monto, g.moneda || 'PEN')}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                <PagosDeCuenta pagos={g.pagos} moneda={g.moneda} />
               </details>
             </td>
           </tr>
@@ -1083,11 +1350,60 @@ function TablaIngresosPorBanco({ data }) {
   );
 }
 
-function TablaTecnicos({ data }) {
+// Subtabla compacta: anula el estilo de cabecera de .table-th que añade ThOrden.
+const TH_SUBTABLA = 'px-0 py-1 text-[10px] normal-case tracking-normal text-slate-500 bg-transparent backdrop-blur-none border-0';
+
+/** Pagos de una cuenta (desplegable de «Ingresos por banco»), con su propio orden. */
+function PagosDeCuenta({ pagos, moneda }) {
+  const { filas, orden } = useOrdenLocal(pagos, {
+    fecha: 'fecha_pago',
+    cliente: 'cliente.nombre',
+    servicio: 'servicio.codigo',
+    metodo: 'metodo_pago',
+    monto: 'monto'
+  });
+  return (
+    <table className="mt-2 w-full">
+      <thead><tr>
+        <ThOrden campo="fecha" orden={orden} className={TH_SUBTABLA}>Fecha</ThOrden>
+        <ThOrden campo="cliente" orden={orden} className={TH_SUBTABLA}>Cliente</ThOrden>
+        <ThOrden campo="servicio" orden={orden} className={TH_SUBTABLA}>Servicio</ThOrden>
+        <ThOrden campo="metodo" orden={orden} className={TH_SUBTABLA}>Método</ThOrden>
+        <ThOrden campo="monto" orden={orden} className={`${TH_SUBTABLA} text-right`}>Monto</ThOrden>
+      </tr></thead>
+      <tbody>
+        {filas.map(p => (
+          <tr key={p.id} className="border-t border-slate-100">
+            <td className="py-1 text-[11px]">{formatFecha(p.fecha_pago)}</td>
+            <td className="py-1 text-[11px]">{p.cliente?.nombre || '—'}</td>
+            <td className="py-1 font-mono text-[11px]">{p.servicio?.codigo || '—'}</td>
+            <td className="py-1 text-[11px]">{p.metodo_pago}</td>
+            <td className="py-1 text-right font-mono text-[11px] text-emerald-700">{formatMonto(p.monto, moneda || 'PEN')}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+const COLUMNAS_TECNICOS = {
+  tecnico: 'nombre',
+  estado: 'estado_operativo',
+  asignados: 'asignados',
+  en_curso: 'enCurso',
+  finalizados: 'finalizados'
+};
+
+function TablaTecnicos({ data, orden }) {
   if (data.length === 0) return <EmptyState title="Sin técnicos" />;
   return (
     <table className="table-base">
-      <thead><tr><th className="table-th">Técnico</th><th className="table-th">Estado</th><th className="table-th text-center">Asignados</th><th className="table-th text-center">En curso</th><th className="table-th text-center">Finalizados</th></tr></thead>
+      <thead><tr>
+        <ThOrden campo="tecnico" orden={orden}>Técnico</ThOrden><ThOrden campo="estado" orden={orden}>Estado</ThOrden>
+        <ThOrden campo="asignados" orden={orden} className="text-center">Asignados</ThOrden>
+        <ThOrden campo="en_curso" orden={orden} className="text-center">En curso</ThOrden>
+        <ThOrden campo="finalizados" orden={orden} className="text-center">Finalizados</ThOrden>
+      </tr></thead>
       <tbody className="divide-y divide-slate-100">
         {data.map((t, idx) => (
           <tr key={t.id ?? `row-${idx}`}>
@@ -1156,7 +1472,17 @@ function DesgloseLeads({ titulo, filas = [], conConversion = true, ayuda }) {
   );
 }
 
-function BloqueLeads({ data }) {
+const COLUMNAS_LEADS = {
+  contacto: 'nombre_contacto',
+  canal: 'canal',
+  vendedora: 'vendedor.nombres',
+  provincia: 'ubigeo.provincia',
+  tipo_ascensor: 'tipo_ascensor.nombre',
+  estado: 'estado_lead',
+  motivo: 'motivo_descarte'
+};
+
+function BloqueLeads({ data, orden }) {
   const total = data.total || 0;
   return (
     <>
@@ -1199,13 +1525,13 @@ function BloqueLeads({ data }) {
 
       <table className="table-base">
         <thead><tr>
-          <th className="table-th">Contacto</th>
-          <th className="table-th">Canal</th>
-          <th className="table-th">Vendedora</th>
-          <th className="table-th">Provincia</th>
-          <th className="table-th">Tipo de ascensor</th>
-          <th className="table-th">Estado</th>
-          <th className="table-th">Motivo de descarte</th>
+          <ThOrden campo="contacto" orden={orden}>Contacto</ThOrden>
+          <ThOrden campo="canal" orden={orden}>Canal</ThOrden>
+          <ThOrden campo="vendedora" orden={orden}>Vendedora</ThOrden>
+          <ThOrden campo="provincia" orden={orden}>Provincia</ThOrden>
+          <ThOrden campo="tipo_ascensor" orden={orden}>Tipo de ascensor</ThOrden>
+          <ThOrden campo="estado" orden={orden}>Estado</ThOrden>
+          <ThOrden campo="motivo" orden={orden}>Motivo de descarte</ThOrden>
         </tr></thead>
         <tbody className="divide-y divide-slate-100">
           {data.leads.map((l, idx) => (
@@ -1225,11 +1551,24 @@ function BloqueLeads({ data }) {
   );
 }
 
-function TablaAscensores({ data }) {
+const COLUMNAS_ASCENSORES = {
+  codigo: 'codigo',
+  cliente: 'cliente.nombre',
+  estado: 'estado_operativo',
+  servicios: a => a._count?.servicios || 0,
+  emergencias: a => a._count?.emergencias || 0
+};
+
+function TablaAscensores({ data, orden }) {
   if (data.length === 0) return <EmptyState title="Sin ascensores" />;
   return (
     <table className="table-base">
-      <thead><tr><th className="table-th">Código</th><th className="table-th">Cliente</th><th className="table-th">Estado</th><th className="table-th text-center">Servicios</th><th className="table-th text-center">Emergencias</th></tr></thead>
+      <thead><tr>
+        <ThOrden campo="codigo" orden={orden}>Código</ThOrden><ThOrden campo="cliente" orden={orden}>Cliente</ThOrden>
+        <ThOrden campo="estado" orden={orden}>Estado</ThOrden>
+        <ThOrden campo="servicios" orden={orden} className="text-center">Servicios</ThOrden>
+        <ThOrden campo="emergencias" orden={orden} className="text-center">Emergencias</ThOrden>
+      </tr></thead>
       <tbody className="divide-y divide-slate-100">
         {data.map((a, idx) => (
           <tr key={a.id ?? `row-${idx}`}>
@@ -1253,20 +1592,30 @@ const GRUPO_EDIFICIOS_META = {
   sin_edificios: { label: 'Sin edificios', clase: 'bg-slate-100 text-slate-600' }
 };
 
-function TablaClientesEstadoEdificios({ data }) {
+const metaGrupoEdificios = (r) => GRUPO_EDIFICIOS_META[r.grupo] || GRUPO_EDIFICIOS_META.sin_edificios;
+
+const COLUMNAS_EDIFICIOS = {
+  cliente: 'cliente.nombre',
+  estado: r => metaGrupoEdificios(r).label,
+  activos: 'activos',
+  inactivos: 'inactivos',
+  total: 'total'
+};
+
+function TablaClientesEstadoEdificios({ data, orden }) {
   if (data.length === 0) return <EmptyState title="Sin clientes" />;
   return (
     <table className="table-base">
       <thead><tr>
-        <th className="table-th">Cliente</th>
-        <th className="table-th">Estado</th>
-        <th className="table-th text-center">Activos</th>
-        <th className="table-th text-center">Inactivos</th>
-        <th className="table-th text-center">Total</th>
+        <ThOrden campo="cliente" orden={orden}>Cliente</ThOrden>
+        <ThOrden campo="estado" orden={orden}>Estado</ThOrden>
+        <ThOrden campo="activos" orden={orden} className="text-center">Activos</ThOrden>
+        <ThOrden campo="inactivos" orden={orden} className="text-center">Inactivos</ThOrden>
+        <ThOrden campo="total" orden={orden} className="text-center">Total</ThOrden>
       </tr></thead>
       <tbody className="divide-y divide-slate-100">
         {data.map((r, idx) => {
-          const meta = GRUPO_EDIFICIOS_META[r.grupo] || GRUPO_EDIFICIOS_META.sin_edificios;
+          const meta = metaGrupoEdificios(r);
           return (
             <tr key={r.cliente?.id ?? `row-${idx}`}>
               <td className="table-td">{r.cliente?.nombre}</td>
@@ -1282,7 +1631,13 @@ function TablaClientesEstadoEdificios({ data }) {
   );
 }
 
-function HistorialAscensor({ data, puedeVerPrecio }) {
+const COLUMNAS_HISTORIAL_SERVICIOS = {
+  ...COLUMNAS_SERVICIO,
+  guias: s => s.guias?.length || 0,
+  evidencias: s => s.evidencias?.length || 0
+};
+
+function HistorialAscensor({ data, orden, puedeVerPrecio }) {
   const { ascensor, servicios, emergencias, mantenimientos, eventos } = data;
   return (
     <div className="p-4 space-y-5">
@@ -1297,11 +1652,12 @@ function HistorialAscensor({ data, puedeVerPrecio }) {
         <h4 className="font-medium text-slate-800 mb-2">Servicios ({servicios.length})</h4>
         <table className="table-base">
           <thead><tr>
-            <th className="table-th">Código</th><th className="table-th">Tipo</th>
-            <th className="table-th">Fecha</th><th className="table-th">Técnicos</th>
-            <th className="table-th">Estado</th><th className="table-th text-center">Guías</th>
-            <th className="table-th text-center">Evid.</th>
-            {puedeVerPrecio && <th className="table-th text-right">Precio</th>}
+            <ThOrden campo="codigo" orden={orden}>Código</ThOrden><ThOrden campo="tipo" orden={orden}>Tipo</ThOrden>
+            <ThOrden campo="fecha" orden={orden}>Fecha</ThOrden><ThOrden campo="tecnicos" orden={orden}>Técnicos</ThOrden>
+            <ThOrden campo="estado" orden={orden}>Estado</ThOrden>
+            <ThOrden campo="guias" orden={orden} className="text-center">Guías</ThOrden>
+            <ThOrden campo="evidencias" orden={orden} className="text-center">Evid.</ThOrden>
+            {puedeVerPrecio && <ThOrden campo="precio" orden={orden} className="text-right">Precio</ThOrden>}
           </tr></thead>
           <tbody className="divide-y divide-slate-100">
             {servicios.length === 0 && <tr><td colSpan="8" className="table-td text-center text-slate-400 py-4">Sin servicios</td></tr>}
@@ -1310,7 +1666,7 @@ function HistorialAscensor({ data, puedeVerPrecio }) {
                 <td className="table-td font-mono text-xs">{s.codigo}</td>
                 <td className="table-td text-xs">{s.tipo_servicio?.nombre}</td>
                 <td className="table-td text-xs">{formatFecha(s.fecha_programada)}</td>
-                <td className="table-td text-xs">{s.asignaciones?.map(a => a.tecnico?.nombre).join(', ') || '—'}</td>
+                <td className="table-td text-xs">{tecnicosDe(s) || '—'}</td>
                 <td className="table-td"><span className={badgeEstado(s.estado_servicio)}>{s.estado_servicio}</span></td>
                 <td className="table-td text-center" {...celdaNumerica(s.guias?.length || 0, FORMATO_EXCEL.entero)}>{s.guias?.length || 0}</td>
                 <td className="table-td text-center" {...celdaNumerica(s.evidencias?.length || 0, FORMATO_EXCEL.entero)}>{s.evidencias?.length || 0}</td>

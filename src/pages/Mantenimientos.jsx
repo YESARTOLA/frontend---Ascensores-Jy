@@ -7,6 +7,8 @@ import Modal from '../components/common/Modal.jsx';
 import ConfirmarEliminacion from '../components/common/ConfirmarEliminacion.jsx';
 import EmptyState from '../components/common/EmptyState.jsx';
 import Pagination, { usePaginatedList } from '../components/common/Pagination.jsx';
+import ThOrden from '../components/common/ThOrden.jsx';
+import { useOrdenLocal } from '../hooks/useOrdenTabla.js';
 import { ListaMovil, FilaMovil, AccionFila } from '../components/common/ListaMovil.jsx';
 import PanelFiltros from '../components/common/PanelFiltros.jsx';
 import SeccionColapsable from '../components/common/SeccionColapsable.jsx';
@@ -59,6 +61,11 @@ function resumenAscensoresPlan(plan) {
 // orden de trabajo del servicio (la sube el técnico durante la ejecución); el
 // backend busca por coincidencia parcial y deja fuera las visitas sin servicio.
 const FILTRO_INST_VACIO = { q: '', numero_ot: '', id_cliente: '', id_ascensor: '', estado_ejecucion: '', desde: '', hasta: '' };
+
+// Orden lógico de los estados al ordenar las tablas del detalle del plan
+// (el listado de la pestaña usa el mismo en el backend).
+const RANGO_ESTADO_EJECUCION = { Pendiente: 1, 'En curso': 2, Realizado: 3, Cancelado: 4 };
+const RANGO_ESTADO_PERIODO = { pendiente: 1, completo: 2, aprobado: 3, facturado: 4, pagado: 5 };
 
 export default function Mantenimientos() {
   const [tabActiva, setTabActiva] = useState('mantenimientos'); // 'mantenimientos' | 'planes'
@@ -138,7 +145,7 @@ export default function Mantenimientos() {
     return () => { vigente = false; };
   }, [planAEliminar]);
 
-  const { data, loading, total, page, pageSize, totalPages, setPage, setPageSize, recargar } =
+  const { data, loading, total, page, pageSize, totalPages, setPage, setPageSize, recargar, orden: ordenPlanes } =
     usePaginatedList(mantenimientosService.paginate, filtroPlanes, { initialPageSize: 25 });
   const cargar = recargar;
   useEffect(() => {
@@ -170,7 +177,7 @@ export default function Mantenimientos() {
   const {
     data: instancias, loading: cargandoInstancias, total: totalInstancias,
     page: pageInst, pageSize: pageSizeInst, totalPages: totalPagesInst,
-    setPage: setPageInst, setPageSize: setPageSizeInst, recargar: recargarInstancias
+    setPage: setPageInst, setPageSize: setPageSizeInst, recargar: recargarInstancias, orden: ordenInst
   } = usePaginatedList(mantenimientosService.instanciasPaginate, filtrosInstServidor, { initialPageSize: 25 });
 
   const ascensoresFiltroInst = filtroInst.id_cliente
@@ -691,6 +698,39 @@ export default function Mantenimientos() {
     };
   };
 
+  // Tablas del detalle del plan: todas sus filas ya están cargadas, se ordenan
+  // en el navegador. Los hooks van aquí (y no dentro del modal) porque el
+  // detalle se pinta en una función que no puede llamar hooks.
+  const { filas: instanciasPlanOrdenadas, orden: ordenInstPlan } = useOrdenLocal(instanciasPlan, {
+    servicio: 'codigo_servicio',
+    // Misma regla que fechaServicioDeInstancia: inicio real o, si no, la programada.
+    fecha_servicio: it => toYMDLima(it.fecha_inicio_real || it.fecha_programada),
+    ascensor: it => it.ascensores?.[0]?.codigo,
+    tecnico: it => (it.id_servicio ? it.tecnicos : it.tecnico_plan),
+    inicio: 'fecha_inicio_real',
+    termino: 'fecha_fin_real',
+    dias: 'dias_ejecucion',
+    estado: it => RANGO_ESTADO_EJECUCION[it.estado_ejecucion]
+  });
+  const { filas: mesesPlan, orden: ordenMeses } = useOrdenLocal(periodos?.meses, {
+    mes: 'numero_mes',
+    periodo: 'desde',
+    realizados: 'realizadas',
+    // Gratuito = 0; el mes sin mantenimiento («No se cobra») no tiene importe.
+    monto: p => (p.con_mantenimiento === false ? null : p.es_gratuito ? 0 : (p.cuota ? p.cuota.monto : p.monto)),
+    estado: p => (p.con_mantenimiento === false ? null : RANGO_ESTADO_PERIODO[p.estado_periodo])
+  });
+  const { filas: cobrosServicioPlan, orden: ordenCobrosServicio } = useOrdenLocal(periodos?.cobros_por_servicio, {
+    servicio: 'codigo',
+    fecha: 'fecha_programada',
+    monto: c => (c.gratuito ? 0 : c.cobro?.monto_total),
+    saldo: c => c.cobro?.saldo_pendiente,
+    cobro: c => (c.cobro ? c.cobro.estado_cobro : 'Sin cobro'),
+    factura: c => (c.facturas.length > 0
+      ? c.facturas.map(f => f.numero_factura).join(', ')
+      : c.cobro && c.cobro.monto_total > 0 ? 'Por facturar' : null)
+  });
+
   // --- Monto mensual: el único precio del plan -----------------------------
 
   const iniciarEdicionMonto = () => {
@@ -946,15 +986,15 @@ export default function Mantenimientos() {
               <div className="hidden md:block overflow-x-auto scroll-thin">
                 <table className="table-base">
                   <thead><tr>
-                    <th className="table-th">Edificio-Obra / Ascensor</th>
-                    <th className="table-th">Tipo</th>
-                    <th className="table-th">Servicio</th>
-                    <th className="table-th">Técnico</th>
-                    <th className="table-th">Programada</th>
-                    <th className="table-th">Inicio</th>
-                    <th className="table-th">Término</th>
-                    <th className="table-th text-center">Días</th>
-                    <th className="table-th">Estado</th>
+                    <ThOrden campo="edificio" orden={ordenInst}>Edificio-Obra / Ascensor</ThOrden>
+                    <ThOrden campo="tipo" orden={ordenInst}>Tipo</ThOrden>
+                    <ThOrden campo="servicio" orden={ordenInst}>Servicio</ThOrden>
+                    <ThOrden campo="tecnico" orden={ordenInst}>Técnico</ThOrden>
+                    <ThOrden campo="programada" orden={ordenInst}>Programada</ThOrden>
+                    <ThOrden campo="inicio" orden={ordenInst}>Inicio</ThOrden>
+                    <ThOrden campo="termino" orden={ordenInst}>Término</ThOrden>
+                    <ThOrden campo="dias" orden={ordenInst} className="text-center">Días</ThOrden>
+                    <ThOrden campo="estado" orden={ordenInst}>Estado</ThOrden>
                     <th className="table-th text-right">Acciones</th>
                   </tr></thead>
                   <tbody className="divide-y divide-slate-100">
@@ -1060,14 +1100,15 @@ export default function Mantenimientos() {
             <div className="hidden md:block overflow-x-auto scroll-thin">
               <table className="table-base">
                 <thead><tr>
-                  <th className="table-th">Edificio-Obra / Ascensor</th><th className="table-th">Tipo</th>
-                  <th className="table-th">Frecuencia</th>
-                  <th className="table-th text-center">Meses</th>
-                  {puedeVerPrecio && <th className="table-th text-right">Monto mensual</th>}
-                  <th className="table-th">Inicio</th>
-                  <th className="table-th text-center">Gratis</th>
-                  <th className="table-th text-center">Ejecutados</th>
-                  <th className="table-th">Estado</th>
+                  <ThOrden campo="edificio" orden={ordenPlanes}>Edificio-Obra / Ascensor</ThOrden>
+                  <ThOrden campo="tipo" orden={ordenPlanes}>Tipo</ThOrden>
+                  <ThOrden campo="frecuencia" orden={ordenPlanes}>Frecuencia</ThOrden>
+                  <ThOrden campo="meses" orden={ordenPlanes} className="text-center">Meses</ThOrden>
+                  {puedeVerPrecio && <ThOrden campo="monto_mensual" orden={ordenPlanes} className="text-right">Monto mensual</ThOrden>}
+                  <ThOrden campo="inicio" orden={ordenPlanes}>Inicio</ThOrden>
+                  <ThOrden campo="gratis" orden={ordenPlanes} className="text-center">Gratis</ThOrden>
+                  <ThOrden campo="ejecutados" orden={ordenPlanes} className="text-center">Ejecutados</ThOrden>
+                  <ThOrden campo="estado" orden={ordenPlanes}>Estado</ThOrden>
                   <th className="table-th text-right">Acciones</th>
                 </tr></thead>
                 <tbody className="divide-y divide-slate-100">
@@ -1492,16 +1533,16 @@ export default function Mantenimientos() {
                         <div className="overflow-x-auto scroll-thin">
                           <table className="table-base">
                             <thead><tr>
-                              <th className="table-th">Servicio</th>
-                              <th className="table-th">Fecha</th>
-                              <th className="table-th text-right">Monto</th>
-                              <th className="table-th text-right">Saldo</th>
-                              <th className="table-th">Cobro</th>
-                              <th className="table-th">Factura</th>
+                              <ThOrden campo="servicio" orden={ordenCobrosServicio}>Servicio</ThOrden>
+                              <ThOrden campo="fecha" orden={ordenCobrosServicio}>Fecha</ThOrden>
+                              <ThOrden campo="monto" orden={ordenCobrosServicio} className="text-right">Monto</ThOrden>
+                              <ThOrden campo="saldo" orden={ordenCobrosServicio} className="text-right">Saldo</ThOrden>
+                              <ThOrden campo="cobro" orden={ordenCobrosServicio}>Cobro</ThOrden>
+                              <ThOrden campo="factura" orden={ordenCobrosServicio}>Factura</ThOrden>
                               <th className="table-th text-right">Acciones</th>
                             </tr></thead>
                             <tbody className="divide-y divide-slate-100">
-                              {periodos.cobros_por_servicio.map(c => (
+                              {cobrosServicioPlan.map(c => (
                                 <tr key={c.id_servicio} className="table-row-hover">
                                   <td className="table-td font-mono text-xs">{c.codigo}</td>
                                   <td className="table-td text-xs">{formatFecha(c.fecha_programada)}</td>
@@ -1543,15 +1584,15 @@ export default function Mantenimientos() {
                     <div className="overflow-x-auto scroll-thin">
                       <table className="table-base">
                         <thead><tr>
-                          <th className="table-th">Mes</th>
-                          <th className="table-th">Periodo</th>
-                          <th className="table-th text-center">Realizados</th>
-                          <th className="table-th text-right">Monto</th>
-                          <th className="table-th">Estado</th>
+                          <ThOrden campo="mes" orden={ordenMeses}>Mes</ThOrden>
+                          <ThOrden campo="periodo" orden={ordenMeses}>Periodo</ThOrden>
+                          <ThOrden campo="realizados" orden={ordenMeses} className="text-center">Realizados</ThOrden>
+                          <ThOrden campo="monto" orden={ordenMeses} className="text-right">Monto</ThOrden>
+                          <ThOrden campo="estado" orden={ordenMeses}>Estado</ThOrden>
                           <th className="table-th text-right">Acciones</th>
                         </tr></thead>
                         <tbody className="divide-y divide-slate-100">
-                          {periodos.meses.map(p => (
+                          {mesesPlan.map(p => (
                             <Fragment key={p.numero_mes}>
                               <tr className="table-row-hover">
                                 <td className="table-td">
@@ -1698,7 +1739,7 @@ export default function Mantenimientos() {
                       arrastrables con comodidad; cada mantenimiento del plan se
                       presenta como una tarjeta con los mismos datos. */}
                   <ul className="md:hidden space-y-2">
-                    {instanciasPlan.map(it => (
+                    {instanciasPlanOrdenadas.map(it => (
                       <li key={`mp-${it.tipo_instancia}-${it.id_servicio || it.id_evento}`}
                           className="rounded-lg ring-1 ring-slate-200 p-3">
                         <div className="flex items-start justify-between gap-2 flex-wrap">
@@ -1737,18 +1778,18 @@ export default function Mantenimientos() {
                   <div className="hidden md:block overflow-x-auto scroll-thin">
                     <table className="table-base">
                       <thead><tr>
-                        <th className="table-th">Servicio</th>
-                        <th className="table-th" title="Fecha en que se realizó el servicio (inicio real); si aún no se inicia, la programada">Fecha servicio</th>
-                        <th className="table-th">Ascensor</th>
-                        <th className="table-th">Técnico</th>
-                        <th className="table-th">Inicio</th>
-                        <th className="table-th">Término</th>
-                        <th className="table-th text-center">Días</th>
-                        <th className="table-th">Estado</th>
+                        <ThOrden campo="servicio" orden={ordenInstPlan}>Servicio</ThOrden>
+                        <ThOrden campo="fecha_servicio" orden={ordenInstPlan} title="Fecha en que se realizó el servicio (inicio real); si aún no se inicia, la programada">Fecha servicio</ThOrden>
+                        <ThOrden campo="ascensor" orden={ordenInstPlan}>Ascensor</ThOrden>
+                        <ThOrden campo="tecnico" orden={ordenInstPlan}>Técnico</ThOrden>
+                        <ThOrden campo="inicio" orden={ordenInstPlan}>Inicio</ThOrden>
+                        <ThOrden campo="termino" orden={ordenInstPlan}>Término</ThOrden>
+                        <ThOrden campo="dias" orden={ordenInstPlan} className="text-center">Días</ThOrden>
+                        <ThOrden campo="estado" orden={ordenInstPlan}>Estado</ThOrden>
                         <th className="table-th text-right">Acciones</th>
                       </tr></thead>
                       <tbody className="divide-y divide-slate-100">
-                        {instanciasPlan.map(it => (
+                        {instanciasPlanOrdenadas.map(it => (
                           <tr key={`${it.tipo_instancia}-${it.id_servicio || it.id_evento}`} className="table-row-hover">
                             <td className="table-td text-xs">
                               {it.codigo_servicio ? (

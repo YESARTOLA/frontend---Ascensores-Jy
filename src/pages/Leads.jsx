@@ -6,6 +6,8 @@ import Loader from '../components/common/Loader.jsx';
 import Modal from '../components/common/Modal.jsx';
 import EmptyState from '../components/common/EmptyState.jsx';
 import Pagination, { usePaginatedList } from '../components/common/Pagination.jsx';
+import ThOrden from '../components/common/ThOrden.jsx';
+import { useOrdenLocal } from '../hooks/useOrdenTabla.js';
 import PadreTabs from '../components/common/PadreTabs.jsx';
 import { useToast } from '../components/common/Toast.jsx';
 import BarraProgresoCarga from '../components/common/BarraProgresoCarga.jsx';
@@ -23,6 +25,38 @@ import DocumentosLeadModal from '../components/leads/DocumentosLeadModal.jsx';
 import AvisoDuplicados from '../components/leads/AvisoDuplicados.jsx';
 
 const inicialConvertir = { id_cliente: '', id_ascensor: '', id_tipo_servicio: '', fecha_programada: hoyISO(), hora_programada: '09:00', precio_interno: '', moneda: 'PEN', id_tecnico: '', titulo: '', descripcion: '' };
+
+// Cabecera compacta del historial: ThOrden trae el estilo de las tablas grandes
+// (`table-th`) y estas utilidades lo devuelven al de esta tabla pequeña.
+const TH_COMPACTA = 'py-1 pl-0 text-xs font-medium normal-case tracking-normal text-slate-500 bg-transparent backdrop-blur-none border-b-0';
+
+// Cambios de una edición del lead (antes → después), ordenables por columna.
+function CambiosEdicion({ ev }) {
+  const cambios = useMemo(
+    () => [...new Set([...Object.keys(ev.anterior), ...Object.keys(ev.nuevo)])]
+      .map(campo => ({ campo, antes: ev.anterior[campo], despues: ev.nuevo[campo] })),
+    [ev]
+  );
+  const { filas, orden } = useOrdenLocal(cambios);
+  return (
+    <table className="w-full text-xs">
+      <thead><tr className="text-left text-slate-500">
+        <ThOrden campo="campo" orden={orden} className={`${TH_COMPACTA} pr-2`}>Campo</ThOrden>
+        <ThOrden campo="antes" orden={orden} className={`${TH_COMPACTA} pr-2`}>Antes</ThOrden>
+        <ThOrden campo="despues" orden={orden} className={`${TH_COMPACTA} pr-0`}>Después</ThOrden>
+      </tr></thead>
+      <tbody className="divide-y divide-slate-100">
+        {filas.map(c => (
+          <tr key={c.campo}>
+            <td className="py-1 pr-2 text-slate-600">{c.campo}</td>
+            <td className="py-1 pr-2 text-rose-700">{c.antes ?? '—'}</td>
+            <td className="py-1 text-emerald-700">{c.despues ?? '—'}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
 
 export default function Leads() {
   const [clientes, setClientes] = useState([]);
@@ -95,7 +129,7 @@ export default function Leads() {
   const puedeConvertir = esSuperAdmin || esAdmin || esVendedora;
   const puedeCotizar = esSuperAdmin || esAdmin;
 
-  const { data, loading, total, page, pageSize, totalPages, setPage, setPageSize, recargar } =
+  const { data, loading, total, page, pageSize, totalPages, setPage, setPageSize, recargar, orden } =
     usePaginatedList(leadsService.paginate, filtros, { initialPageSize: 25 });
   const cargar = recargar;
   useEffect(() => {
@@ -468,13 +502,19 @@ export default function Leads() {
           <div className="overflow-x-auto scroll-thin">
             <table className="table-base">
               <thead><tr>
-                <th className="table-th">Contacto</th><th className="table-th">Proyecto</th>
-                <th className="table-th">Ubicación</th><th className="table-th">Canal</th>
-                <th className="table-th">Servicio solicitado</th><th className="table-th">Cliente</th>
-                <th className="table-th">Vendedor</th>
-                <th className="table-th whitespace-nowrap" title="Referencia comercial informativa">Ref. de pago</th>
-                <th className="table-th">Estado</th><th className="table-th">Registrado</th>
-                <th className="table-th">Registrado por</th><th className="table-th">Rol</th>
+                <ThOrden campo="contacto" orden={orden}>Contacto</ThOrden>
+                <ThOrden campo="proyecto" orden={orden}>Proyecto</ThOrden>
+                <ThOrden campo="ubicacion" orden={orden}>Ubicación</ThOrden>
+                <ThOrden campo="canal" orden={orden}>Canal</ThOrden>
+                <ThOrden campo="servicio" orden={orden}>Servicio solicitado</ThOrden>
+                <ThOrden campo="cliente" orden={orden}>Cliente</ThOrden>
+                <ThOrden campo="vendedor" orden={orden}>Vendedor</ThOrden>
+                <ThOrden campo="buen_pagador" orden={orden} className="whitespace-nowrap"
+                  title="Referencia comercial informativa. Pulsa para ordenar.">Ref. de pago</ThOrden>
+                <ThOrden campo="estado" orden={orden}>Estado</ThOrden>
+                <ThOrden campo="registrado" orden={orden}>Registrado</ThOrden>
+                <ThOrden campo="registrado_por" orden={orden}>Registrado por</ThOrden>
+                <ThOrden campo="rol" orden={orden}>Rol</ThOrden>
                 <th className="table-th text-right">Acciones</th>
               </tr></thead>
               <tbody className="divide-y divide-slate-100">
@@ -613,22 +653,7 @@ export default function Leads() {
                   <span className="font-medium text-slate-700">{ev.usuario || '—'}</span>
                   <span>{formatFechaHora(ev.fecha)}</span>
                 </div>
-                <table className="w-full text-xs">
-                  <thead><tr className="text-left text-slate-500">
-                    <th className="py-1 pr-2 font-medium">Campo</th>
-                    <th className="py-1 pr-2 font-medium">Antes</th>
-                    <th className="py-1 font-medium">Después</th>
-                  </tr></thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {[...new Set([...Object.keys(ev.anterior), ...Object.keys(ev.nuevo)])].map(campo => (
-                      <tr key={campo}>
-                        <td className="py-1 pr-2 text-slate-600">{campo}</td>
-                        <td className="py-1 pr-2 text-rose-700">{ev.anterior[campo] ?? '—'}</td>
-                        <td className="py-1 text-emerald-700">{ev.nuevo[campo] ?? '—'}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                <CambiosEdicion ev={ev} />
               </div>
             ))}
           </div>

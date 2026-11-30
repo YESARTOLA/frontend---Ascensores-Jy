@@ -7,11 +7,13 @@ import Combobox from '../common/Combobox.jsx';
 import FiltroMoneda, { etiquetaDeMoneda } from '../common/FiltroMoneda.jsx';
 import Modal from '../common/Modal.jsx';
 import Pagination from '../common/Pagination.jsx';
+import ThOrden from '../common/ThOrden.jsx';
 import { useToast } from '../common/Toast.jsx';
 import { ArchivosFacturaBorrador, DocumentosAdicionalesBorrador, aPayloadDocumentos, idsArchivosFactura } from '../facturas/DocumentosFactura.jsx';
 import { CampoNumerosOperacion, limpiarNumerosOperacion } from '../facturas/NumerosOperacion.jsx';
 import useCargaArchivos from '../../hooks/useCargaArchivos.js';
 import { useMonedas } from '../../hooks/useMonedas.js';
+import { useEstadoOrden } from '../../hooks/useOrdenTabla.js';
 import { formatFecha, formatFechaHora, formatMonto, hoyISO } from '../../utils/formatters.js';
 import { TIPOS_COMPROBANTE, ejemploNumeroComprobante, tipoComprobanteSugerido } from '../../utils/catalogosComprobante.js';
 import { exportarExcelTabla, exportarPDFTabla } from '../../utils/exportTabla.js';
@@ -30,7 +32,9 @@ const TZ = 'America/Lima';
 // pendiente). Mismo criterio de colores que el calendario de cobros.
 // «Vencida» la decide el backend (cobrosController.cuotaVencida, campo
 // `vencida`): es la misma regla del filtro «Vencidas», así la etiqueta y el
-// filtro nunca discrepan.
+// filtro nunca discrepan. El orden de la columna «Estado» lo da el backend con
+// un espejo de esta función (etiquetaEstadoCuotaPorFacturar): si cambia una,
+// cambiar la otra.
 function estadoCuota(cu, hoyKey) {
   if (cu.estado_cuota === 'Pagada' || Number(cu.monto_pagado) >= Number(cu.monto)) {
     return { texto: 'Pagada', color: '#22c55e' };
@@ -57,7 +61,7 @@ const proyectoTitulo = (f) =>
 
 const FILTROS_INIT = {
   q: '', id_cliente: '', id_proyecto: '', tipo_categoria: '', moneda: '',
-  fecha_desde: '', fecha_hasta: '', vencidas: '', orden: '', direccion: ''
+  fecha_desde: '', fecha_hasta: '', vencidas: ''
 };
 
 // Columnas del export (espejo de la tabla).
@@ -120,10 +124,20 @@ export default function CuotasNoFacturadas({
   const filtrosKey = JSON.stringify(filtros);
   const hoyKey = new Date().toLocaleDateString('en-CA', { timeZone: TZ });
 
+  // Orden por columna: lo resuelve el backend sobre TODAS las cuotas filtradas
+  // (cobrosController → ordenesCuotasPorFacturar) antes de cortar la página.
+  // Cambiar de columna vuelve a la página 1.
+  const ordenBase = useEstadoOrden();
+  const orden = useMemo(() => ({
+    ...ordenBase,
+    alternar: (campo) => { ordenBase.alternar(campo); setPage(1); }
+  }), [ordenBase]);
+  const paramsOrden = orden.campo ? { sort: orden.campo, dir: orden.dir } : {};
+
   useEffect(() => {
     let cancel = false;
     setLoading(true);
-    cobrosService.cuotasNoFacturadas({ page, pageSize, ...filtros })
+    cobrosService.cuotasNoFacturadas({ page, pageSize, ...filtros, ...paramsOrden })
       .then(res => {
         if (cancel) return;
         setData(Array.isArray(res?.data) ? res.data : []);
@@ -134,7 +148,8 @@ export default function CuotasNoFacturadas({
       .catch(() => { if (!cancel) { setData([]); setTotal(0); setTotalPages(1); setResumen(null); } })
       .finally(() => { if (!cancel) setLoading(false); });
     return () => { cancel = true; };
-  }, [page, pageSize, filtrosKey, version]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [page, pageSize, filtrosKey, version, orden.campo, orden.dir]);
 
   // Al cambiar filtros, volver a la primera página.
   useEffect(() => { setPage(1); }, [filtrosKey]);
@@ -152,12 +167,6 @@ export default function CuotasNoFacturadas({
 
   const setF = (k, v) => setFiltros(f => ({ ...f, [k]: v }));
   const limpiar = () => setFiltros(FILTROS_INIT);
-
-  const ordenarPor = (col) => setFiltros(f => {
-    if (f.orden !== col) return { ...f, orden: col, direccion: 'asc' };
-    if (f.direccion === 'asc') return { ...f, orden: col, direccion: 'desc' };
-    return { ...f, orden: '', direccion: '' };
-  });
 
   const opcionesProyectos = useMemo(() => proyectos.map(p => ({
     value: p.id,
@@ -179,11 +188,12 @@ export default function CuotasNoFacturadas({
     return p;
   };
 
-  // Trae el set COMPLETO (sin page) según filtros activos y exporta.
+  // Trae el set COMPLETO (sin page) según filtros activos y exporta, en el mismo
+  // orden que la tabla.
   const exportar = async (formato) => {
     try {
       setExportando(true);
-      const resp = await cobrosService.cuotasNoFacturadas({ ...filtros });
+      const resp = await cobrosService.cuotasNoFacturadas({ ...filtros, ...paramsOrden });
       const filas = Array.isArray(resp) ? resp : (resp?.data || []);
       if (!filas.length) { toast.error('No hay datos para exportar'); return; }
       const opts = {
@@ -333,18 +343,18 @@ export default function CuotasNoFacturadas({
             <div className="overflow-x-auto scroll-thin">
               <table className="table-base">
                 <thead><tr>
-                  <ThOrden col="cliente" filtros={filtros} ordenarPor={ordenarPor}>Cliente</ThOrden>
-                  <th className="table-th">DNI / RUC</th>
-                  <th className="table-th">Edificio</th>
-                  <ThOrden col="proyecto" filtros={filtros} ordenarPor={ordenarPor}>Proyecto</ThOrden>
-                  <ThOrden col="servicio" filtros={filtros} ordenarPor={ordenarPor}>Servicio</ThOrden>
-                  <th className="table-th">Tipo de servicio</th>
-                  <ThOrden col="cuota" filtros={filtros} ordenarPor={ordenarPor} align="center">Cuota</ThOrden>
-                  <ThOrden col="vencimiento" filtros={filtros} ordenarPor={ordenarPor}>Fecha de vencimiento</ThOrden>
-                  <th className="table-th">Fecha de registro</th>
-                  <ThOrden col="monto" filtros={filtros} ordenarPor={ordenarPor} align="right">Monto cuota</ThOrden>
-                  <th className="table-th text-right">Pagado</th>
-                  <th className="table-th">Estado</th>
+                  <ThOrden campo="cliente" orden={orden}>Cliente</ThOrden>
+                  <ThOrden campo="documento" orden={orden}>DNI / RUC</ThOrden>
+                  <ThOrden campo="edificio" orden={orden}>Edificio</ThOrden>
+                  <ThOrden campo="proyecto" orden={orden}>Proyecto</ThOrden>
+                  <ThOrden campo="servicio" orden={orden}>Servicio</ThOrden>
+                  <ThOrden campo="tipo_servicio" orden={orden}>Tipo de servicio</ThOrden>
+                  <ThOrden campo="cuota" orden={orden} className="text-center">Cuota</ThOrden>
+                  <ThOrden campo="vencimiento" orden={orden}>Fecha de vencimiento</ThOrden>
+                  <ThOrden campo="registro" orden={orden}>Fecha de registro</ThOrden>
+                  <ThOrden campo="monto" orden={orden} className="text-right">Monto cuota</ThOrden>
+                  <ThOrden campo="pagado" orden={orden} className="text-right">Pagado</ThOrden>
+                  <ThOrden campo="estado" orden={orden}>Estado</ThOrden>
                   <th className="table-th text-right">Acciones</th>
                 </tr></thead>
                 <tbody className="divide-y divide-slate-100">
@@ -519,26 +529,6 @@ export default function CuotasNoFacturadas({
         )}
       </Modal>
     </>
-  );
-}
-
-function ThOrden({ col, filtros, ordenarPor, align = 'left', children }) {
-  const activo = filtros.orden === col;
-  const flecha = !activo ? '↕' : filtros.direccion === 'asc' ? '↑' : '↓';
-  const alignCls = align === 'right' ? 'text-right' : align === 'center' ? 'text-center' : 'text-left';
-  const justifyCls = align === 'right' ? 'justify-end' : align === 'center' ? 'justify-center' : 'justify-start';
-  return (
-    <th className={`table-th ${alignCls}`}>
-      <button
-        type="button"
-        onClick={() => ordenarPor(col)}
-        className={`inline-flex items-center gap-1 w-full ${justifyCls} hover:text-carbon-800 focus:outline-none ${activo ? 'text-carbon-800' : ''}`}
-        aria-sort={!activo ? 'none' : filtros.direccion === 'asc' ? 'ascending' : 'descending'}
-      >
-        <span>{children}</span>
-        <span className={`text-[10px] ${activo ? 'opacity-100' : 'opacity-40'}`}>{flecha}</span>
-      </button>
-    </th>
   );
 }
 

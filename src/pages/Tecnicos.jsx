@@ -5,6 +5,7 @@ import Loader from '../components/common/Loader.jsx';
 import Modal from '../components/common/Modal.jsx';
 import EmptyState from '../components/common/EmptyState.jsx';
 import Pagination, { usePaginatedList } from '../components/common/Pagination.jsx';
+import ThOrden from '../components/common/ThOrden.jsx';
 import { useToast } from '../components/common/Toast.jsx';
 import { useAuth } from '../features/auth/AuthContext.jsx';
 import { badgeEstado, sanearTelefono, formatTelefono } from '../utils/formatters.js';
@@ -29,7 +30,7 @@ export default function Tecnicos() {
   // Filtros resueltos en el servidor (el backend de /tecnicos soporta q y
   // estado_operativo). Sin ?page= el endpoint sigue devolviendo todo para los
   // selects de otras pantallas; aquí paginamos.
-  const { data, loading, total, page, pageSize, totalPages, setPage, setPageSize, recargar } =
+  const { data, loading, total, page, pageSize, totalPages, setPage, setPageSize, recargar, orden } =
     usePaginatedList(tecnicosService.paginate, { q, estado_operativo: filtroEstado }, { initialPageSize: 25 });
   const cargar = recargar;
 
@@ -142,12 +143,12 @@ export default function Tecnicos() {
             <table className="table-base">
               <thead>
                 <tr>
-                  <th className="table-th">Técnico</th>
-                  <th className="table-th">Teléfono</th>
-                  <th className="table-th">Documento</th>
-                  <th className="table-th">Especialidades</th>
-                  <th className="table-th">Estado</th>
-                  {puedeEditar && <th className="table-th text-right">Acciones</th>}
+                  <ThOrden campo="nombre" orden={orden}>Técnico</ThOrden>
+                  <ThOrden campo="telefono" orden={orden}>Teléfono</ThOrden>
+                  <ThOrden campo="documento" orden={orden}>Documento</ThOrden>
+                  <ThOrden campo="especialidades" orden={orden}>Especialidades</ThOrden>
+                  <ThOrden campo="estado" orden={orden}>Estado</ThOrden>
+                  {puedeEditar && <ThOrden className="text-right">Acciones</ThOrden>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">

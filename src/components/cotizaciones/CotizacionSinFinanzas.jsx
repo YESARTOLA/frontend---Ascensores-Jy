@@ -1,7 +1,9 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { assetUrl } from '../../services';
 import PageHeader from '../common/PageHeader.jsx';
+import ThOrden from '../common/ThOrden.jsx';
+import { useOrdenLocal } from '../../hooks/useOrdenTabla.js';
 import { badgeEstado, formatFecha, nombreEdificioDeAscensores } from '../../utils/formatters.js';
 
 /**
@@ -23,6 +25,15 @@ export default function CotizacionSinFinanzas({ cot, version, verActivaNum, onVe
   const [tab, setTab] = useState('items');
   const servicioGen = cot.servicios?.[0];
   const items = version.items || [];
+  // `n` conserva el número del ítem en la cotización aunque se reordene la tabla.
+  const numerados = useMemo(() => (version.items || []).map((it, i) => ({ it, n: i + 1 })), [version.items]);
+  const { filas: itemsOrdenados, orden } = useOrdenLocal(numerados, {
+    n: 'n',
+    foto: ({ it }) => (it.archivo ? 1 : 0),
+    descripcion: 'it.descripcion',
+    cantidad: 'it.cantidad',
+    unidad: 'it.unidad'
+  });
 
   return (
     <>
@@ -132,17 +143,17 @@ export default function CotizacionSinFinanzas({ cot, version, verActivaNum, onVe
                 <table className="table-base">
                   <thead>
                     <tr>
-                      <th className="table-th w-10">#</th>
-                      <th className="table-th w-16">Foto</th>
-                      <th className="table-th">Descripción</th>
-                      <th className="table-th text-right w-24">Cant.</th>
-                      <th className="table-th w-24">Unidad</th>
+                      <ThOrden campo="n" orden={orden} className="w-10">#</ThOrden>
+                      <ThOrden campo="foto" orden={orden} className="w-16" title="Con o sin foto. Pulsa para ordenar.">Foto</ThOrden>
+                      <ThOrden campo="descripcion" orden={orden}>Descripción</ThOrden>
+                      <ThOrden campo="cantidad" orden={orden} className="text-right w-24">Cant.</ThOrden>
+                      <ThOrden campo="unidad" orden={orden} className="w-24">Unidad</ThOrden>
                     </tr>
                   </thead>
                   <tbody>
-                    {items.map((it, i) => (
+                    {itemsOrdenados.map(({ it, n }) => (
                       <tr key={it.id} className="table-row-hover">
-                        <td className="table-td">{i + 1}</td>
+                        <td className="table-td">{n}</td>
                         <td className="table-td">
                           {it.archivo
                             ? <a href={assetUrl(it.archivo.ruta_almacenamiento)} target="_blank" rel="noreferrer" title="Ver foto">

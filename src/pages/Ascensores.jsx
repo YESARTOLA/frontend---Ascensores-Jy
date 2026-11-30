@@ -7,6 +7,7 @@ import Modal from '../components/common/Modal.jsx';
 import ConfirmarEliminacion from '../components/common/ConfirmarEliminacion.jsx';
 import EmptyState from '../components/common/EmptyState.jsx';
 import Pagination, { usePaginatedList } from '../components/common/Pagination.jsx';
+import ThOrden from '../components/common/ThOrden.jsx';
 import { useToast } from '../components/common/Toast.jsx';
 import { useAuth } from '../features/auth/AuthContext.jsx';
 import { badgeEstado, hoyISO, nombreEdificio, nombreCliente } from '../utils/formatters.js';
@@ -14,7 +15,7 @@ import AscensorForm, { ascensorFormInicial, ascensorToForm, ESTADOS_OPERATIVOS_A
 import ImpactoEliminacionAscensor from '../components/ascensores/ImpactoEliminacionAscensor.jsx';
 import { useClasificaciones } from '../hooks/useClasificaciones.js';
 
-const FILTROS_INICIALES = { q: '', id_edificio: '', tipo: '', estado_operativo: '', clasificacion: '', estado: '1', sort: '', dir: 'asc' };
+const FILTROS_INICIALES = { q: '', id_edificio: '', tipo: '', estado_operativo: '', clasificacion: '', estado: '1' };
 
 // Registro del ascensor: activo o dado de baja (`estado` 1/0). Es distinto del
 // estado operativo, que describe su situación en campo.
@@ -55,7 +56,7 @@ export default function Ascensores() {
   const puedeEditar = esSuperAdmin || esAdmin || esCoordinador;
   const puedeInactivar = esSuperAdmin || esAdmin;
 
-  const { data, loading, total, page, pageSize, totalPages, setPage, setPageSize, recargar } =
+  const { data, loading, total, page, pageSize, totalPages, setPage, setPageSize, recargar, orden } =
     usePaginatedList(ascensoresService.paginate, filtros, { initialPageSize: 25 });
   useEffect(() => {
     tiposAscensorService.list().then(setTipos).catch(() => setTipos([]));
@@ -66,12 +67,6 @@ export default function Ascensores() {
   const setF = (k, v) => setFiltros(f => ({ ...f, [k]: v }));
   const hayFiltros = filtros.q || filtros.id_edificio || filtros.tipo || filtros.estado_operativo
     || filtros.clasificacion || filtros.estado !== FILTROS_INICIALES.estado;
-
-  // Ordenamiento por columna: clic en la cabecera alterna asc/desc.
-  const ordenarPor = (campo) => setFiltros(f => ({
-    ...f, sort: campo, dir: f.sort === campo && f.dir === 'asc' ? 'desc' : 'asc'
-  }));
-  const indicadorOrden = (campo) => filtros.sort === campo ? (filtros.dir === 'asc' ? ' ▲' : ' ▼') : '';
   const cargar = recargar;
 
   const abrirNuevo = () => {
@@ -142,7 +137,9 @@ export default function Ascensores() {
     if (exportando) return;
     setExportando(formato);
     try {
-      const blob = await ascensoresService.exportar(filtros, formato).then(r => r.data);
+      // Con el orden de columna activo, para que el archivo salga como la tabla.
+      const paramsOrden = orden.campo ? { sort: orden.campo, dir: orden.dir } : {};
+      const blob = await ascensoresService.exportar({ ...filtros, ...paramsOrden }, formato).then(r => r.data);
       const ext = formato === 'pdf' ? 'pdf' : 'xlsx';
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -245,15 +242,9 @@ export default function Ascensores() {
                     { campo: 'clasificacion', label: 'Clasificación' },
                     { campo: 'estado', label: 'Estado' }
                   ].map(c => (
-                    <th key={c.campo} className="table-th">
-                      <button type="button" onClick={() => ordenarPor(c.campo)}
-                        className="inline-flex items-center hover:text-brand-700"
-                        title="Ordenar por esta columna">
-                        {c.label}<span className="text-brand-600">{indicadorOrden(c.campo)}</span>
-                      </button>
-                    </th>
+                    <ThOrden key={c.campo} campo={c.campo} orden={orden}>{c.label}</ThOrden>
                   ))}
-                  <th className="table-th text-right">Acciones</th>
+                  <ThOrden className="text-right">Acciones</ThOrden>
                 </tr></thead>
                 <tbody className="divide-y divide-slate-100">
                   {data.map(a => (

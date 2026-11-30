@@ -189,7 +189,7 @@ function Nav({ onClose, visibleFor, rol, accesoServicios, accesoProyectos }) {
         <Link to="/panel-tecnico" icon={ICONS.check} label="Panel técnico" onClose={onClose} />
       )}
       <Link to="/calendario" icon={ICONS.calendar} label="Calendario" onClose={onClose} />
-      <Link to="/recordatorios" icon={ICONS.bell} label="Recordatorios" onClose={onClose} />
+      <Link to="/recordatorios" icon={ICONS.bell} label="Historial" onClose={onClose} />
 
       <Section label="Atención" />
       {accesoServicios && (

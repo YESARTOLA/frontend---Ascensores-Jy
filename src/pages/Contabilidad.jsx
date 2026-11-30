@@ -7,6 +7,7 @@ import Loader from '../components/common/Loader.jsx';
 import EmptyState from '../components/common/EmptyState.jsx';
 import Modal from '../components/common/Modal.jsx';
 import Pagination, { usePaginatedList } from '../components/common/Pagination.jsx';
+import ThOrden from '../components/common/ThOrden.jsx';
 import DateRangePicker from '../components/common/DateRangePicker.jsx';
 import FiltroMoneda, { etiquetaDeMoneda } from '../components/common/FiltroMoneda.jsx';
 import OtModal from '../components/common/OtModal.jsx';
@@ -344,12 +345,15 @@ export default function Contabilidad() {
   // Catálogo de monedas: alimenta el filtro y nombra la divisa elegida en la
   // cabecera del export.
   const monedas = useMonedas();
-  const { esSuperAdmin, esAdmin, esContabilidad } = useAuth();
+  const { esSuperAdmin, esAdmin, esContabilidad, puedeVerPrecio } = useAuth();
   // Mismos roles que admite la ruta de facturas en el backend.
   const puedeFacturar = esSuperAdmin || esAdmin || esContabilidad;
 
-  const { data, loading, total, page, pageSize, totalPages, setPage, setPageSize, recargar, meta } =
+  const { data, loading, total, page, pageSize, totalPages, setPage, setPageSize, recargar, meta, orden } =
     usePaginatedList(listarRealizados, filtros, { initialPageSize: 25 });
+  // Las columnas de importes y la fecha de comprobante solo se ordenan para los
+  // roles con finanzas: el backend ignora esas claves para el resto.
+  const campoFinanzas = (campo) => (puedeVerPrecio ? campo : undefined);
   // Resumen de facturación del conjunto filtrado completo (no solo de la página
   // visible). Lo calcula el backend con el mismo `where` que la tabla y solo lo
   // envía a los roles con visibilidad financiera.
@@ -411,11 +415,12 @@ export default function Contabilidad() {
     return p;
   };
 
-  // Trae el set COMPLETO según filtros activos (sin `page`) y exporta.
+  // Trae el set COMPLETO según filtros activos (sin `page`), en el orden de la
+  // tabla, y exporta.
   const exportar = async (formato) => {
     try {
       setExportando(true);
-      const resp = await listarRealizados({ ...filtros });
+      const resp = await listarRealizados({ ...filtros, ...(orden.campo ? { sort: orden.campo, dir: orden.dir } : {}) });
       const filas = Array.isArray(resp) ? resp : (resp?.data || []);
       if (!filas.length) { toast.error('No hay datos para exportar'); return; }
       const opts = {
@@ -643,22 +648,24 @@ export default function Contabilidad() {
             <div className="overflow-x-auto scroll-thin">
               <table className="table-base">
                 <thead><tr>
-                  <th className="table-th" title={AYUDA_FECHA_SERVICIO}>Fecha servicio</th>
-                  <th className="table-th" title="Fecha en que se registró la OT del servicio. En un correctivo sin OT, la aprobación de su cotización">Fecha registro</th>
-                  <th className="table-th">Fecha comprobante</th>
-                  <th className="table-th">Código</th>
-                  <th className="table-th">DNI / RUC</th>
-                  <th className="table-th">Razón social</th>
-                  <th className="table-th">Edificio</th>
-                  <th className="table-th">Tipo de servicio</th>
-                  <th className="table-th">OT</th>
-                  <th className="table-th text-right">Total</th>
+                  {/* Orden en el backend (ordenesRealizados, el mismo de Servicios
+                      realizados). "Fecha servicio" ordena por la programación. */}
+                  <ThOrden campo="fecha_servicio" orden={orden} title={AYUDA_FECHA_SERVICIO}>Fecha servicio</ThOrden>
+                  <ThOrden campo="fecha_registro" orden={orden} title="Fecha en que se registró la OT del servicio. En un correctivo sin OT, la aprobación de su cotización">Fecha registro</ThOrden>
+                  <ThOrden campo={campoFinanzas('fecha_comprobante')} orden={orden}>Fecha comprobante</ThOrden>
+                  <ThOrden campo="codigo" orden={orden}>Código</ThOrden>
+                  <ThOrden campo="documento" orden={orden}>DNI / RUC</ThOrden>
+                  <ThOrden campo="cliente" orden={orden}>Razón social</ThOrden>
+                  <ThOrden campo="edificio" orden={orden}>Edificio</ThOrden>
+                  <ThOrden campo="tipo_servicio" orden={orden}>Tipo de servicio</ThOrden>
+                  <ThOrden campo="ot" orden={orden}>OT</ThOrden>
+                  <ThOrden campo={campoFinanzas('total')} orden={orden} className="text-right">Total</ThOrden>
                   {GRUPOS_FACTURACION.slice().reverse().map(g => (
-                    <th key={g.value} title={g.ayuda}
-                      className={`table-th text-right ${filtros.grupo_facturacion === g.value ? g.columna : ''}`}>{g.titulo}</th>
+                    <ThOrden key={g.value} campo={campoFinanzas(g.value)} orden={orden} title={g.ayuda}
+                      className={`text-right ${filtros.grupo_facturacion === g.value ? g.columna : ''}`}>{g.titulo}</ThOrden>
                   ))}
-                  <th className="table-th">Estado cobro</th>
-                  <th className="table-th">Situación</th>
+                  <ThOrden campo="estado_cobro" orden={orden}>Estado cobro</ThOrden>
+                  <ThOrden campo="situacion" orden={orden}>Situación</ThOrden>
                   <th className="table-th text-right">Acciones</th>
                 </tr></thead>
                 <tbody className="divide-y divide-slate-100">

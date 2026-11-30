@@ -9,6 +9,7 @@ import OtModal from '../components/common/OtModal.jsx';
 import Combobox from '../components/common/Combobox.jsx';
 import DateRangePicker from '../components/common/DateRangePicker.jsx';
 import Pagination, { usePaginatedList } from '../components/common/Pagination.jsx';
+import ThOrden from '../components/common/ThOrden.jsx';
 import CardMetrica from '../components/common/CardMetrica.jsx';
 import FechaServicioCelda, { AYUDA_FECHA_SERVICIO, textoFechaEjecucion } from '../components/common/FechaServicioCelda.jsx';
 import FiltroMoneda, { etiquetaDeMoneda } from '../components/common/FiltroMoneda.jsx';
@@ -48,7 +49,9 @@ const docCliente = (c) => {
 const fechaProgramacion = (c) => c.fecha_programacion || null;
 const fechaEjecucion = (c) => c.fecha_ejecucion || null;
 
-// Nombre del edificio a partir de los ascensores del servicio o del plan.
+// Nombre del edificio a partir de los ascensores del servicio o del plan. El
+// orden de las columnas se resuelve en el backend con los mismos criterios que
+// estas celdas (cobrosController → ORDENES_COBROS).
 const nombreEdificio = (c) => {
   const asc = c.servicio?.ascensores || c.mantenimiento_plan?.ascensores || [];
   return asc.map(a => a.ascensor?.edificio?.nombre).find(Boolean) || '—';
@@ -159,8 +162,7 @@ export default function Cobros() {
     q: '', situacion_cobro: '', por_cobrar: '', tipo_categoria: '', id_cuenta_bancaria: '',
     numero_cuotas: '',
     moneda: '', monto_min: '', monto_max: '',
-    aprobacion_desde: '', aprobacion_hasta: '',
-    orden: '', direccion: ''
+    aprobacion_desde: '', aprobacion_hasta: ''
   });
   // Calendario
   const [cursor, setCursor] = useState(new Date());
@@ -174,7 +176,9 @@ export default function Cobros() {
   // cabecera del export.
   const monedas = useMonedas();
 
-  const { data, loading, total, page, pageSize, totalPages, setPage, setPageSize, recargar, meta } =
+  // `orden`: columna pulsada en la cabecera. Lo resuelve el backend sobre todo
+  // el recorte filtrado (cobrosController → ORDENES_COBROS).
+  const { data, loading, total, page, pageSize, totalPages, setPage, setPageSize, recargar, meta, orden } =
     usePaginatedList(cobrosService.paginate, filtros, { initialPageSize: 25 });
   // Indicadores de cobranza del recorte filtrado completo (no solo de la página
   // visible). Los calcula el backend con los mismos filtros, así que se
@@ -254,11 +258,15 @@ export default function Cobros() {
     return p;
   };
 
-  // Trae el set COMPLETO de cobros según filtros activos (sin `page`) y exporta.
+  // Trae el set COMPLETO de cobros según filtros activos (sin `page`) y exporta,
+  // en el mismo orden que la tabla.
   const exportar = async (formato) => {
     try {
       setExportando(true);
-      const resp = await cobrosService.paginate({ ...filtros });
+      const resp = await cobrosService.paginate({
+        ...filtros,
+        ...(orden.campo ? { sort: orden.campo, dir: orden.dir } : {})
+      });
       const filas = Array.isArray(resp) ? resp : (resp?.data || []);
       if (!filas.length) { toast.error('No hay datos para exportar'); return; }
       const opts = {
@@ -284,15 +292,7 @@ export default function Cobros() {
     q: '', situacion_cobro: '', por_cobrar: '', tipo_categoria: '', id_cuenta_bancaria: '',
     numero_cuotas: '',
     moneda: '', monto_min: '', monto_max: '',
-    aprobacion_desde: '', aprobacion_hasta: '',
-    orden: '', direccion: ''
-  });
-
-  // Ciclo de ordenamiento por columna: asc → desc → sin orden.
-  const ordenarPor = (col) => setFiltros(f => {
-    if (f.orden !== col) return { ...f, orden: col, direccion: 'asc' };
-    if (f.direccion === 'asc') return { ...f, orden: col, direccion: 'desc' };
-    return { ...f, orden: '', direccion: '' };
+    aprobacion_desde: '', aprobacion_hasta: ''
   });
 
   // Sugerencias del buscador: los clientes. El valor es su NOMBRE porque el
@@ -501,23 +501,23 @@ export default function Cobros() {
                       montos → cuenta del abono → estado. Las columnas de
                       seguimiento (cuotas, vencimiento, mora) cierran la tabla. */}
                   <thead><tr>
-                    <th className="table-th" title={AYUDA_FECHA_SERVICIO}>Fecha de servicio</th>
-                    <th className="table-th">Fecha de emisión</th>
-                    <ThOrden col="factura" filtros={filtros} ordenarPor={ordenarPor}>Serie y N° factura</ThOrden>
-                    <th className="table-th">RUC / DNI</th>
-                    <ThOrden col="cliente" filtros={filtros} ordenarPor={ordenarPor}>Razón social</ThOrden>
-                    <th className="table-th">Edificio</th>
-                    <th className="table-th">Tipo de servicio</th>
-                    <ThOrden col="servicio" filtros={filtros} ordenarPor={ordenarPor}>Servicio / Cotización</ThOrden>
-                    <ThOrden col="ot" filtros={filtros} ordenarPor={ordenarPor}>OT</ThOrden>
-                    <ThOrden col="precio" filtros={filtros} ordenarPor={ordenarPor} align="right">Monto facturado</ThOrden>
-                    <ThOrden col="abonos" filtros={filtros} ordenarPor={ordenarPor} align="right">Abonos realizados</ThOrden>
-                    <ThOrden col="saldo" filtros={filtros} ordenarPor={ordenarPor} align="right">Saldo pendiente</ThOrden>
-                    <th className="table-th">Cuenta del abono</th>
-                    <ThOrden col="estado" filtros={filtros} ordenarPor={ordenarPor}>Estado de cobranza</ThOrden>
-                    <ThOrden col="cuotas" filtros={filtros} ordenarPor={ordenarPor} align="center">Cuotas (P/T)</ThOrden>
-                    <ThOrden col="proximo" filtros={filtros} ordenarPor={ordenarPor}>Fecha de vencimiento</ThOrden>
-                    <ThOrden col="mora" filtros={filtros} ordenarPor={ordenarPor} align="center">Mora</ThOrden>
+                    <ThOrden campo="fecha_servicio" orden={orden} title={AYUDA_FECHA_SERVICIO}>Fecha de servicio</ThOrden>
+                    <ThOrden campo="fecha_emision" orden={orden}>Fecha de emisión</ThOrden>
+                    <ThOrden campo="factura" orden={orden}>Serie y N° factura</ThOrden>
+                    <ThOrden campo="documento" orden={orden}>RUC / DNI</ThOrden>
+                    <ThOrden campo="cliente" orden={orden}>Razón social</ThOrden>
+                    <ThOrden campo="edificio" orden={orden}>Edificio</ThOrden>
+                    <ThOrden campo="tipo_servicio" orden={orden}>Tipo de servicio</ThOrden>
+                    <ThOrden campo="servicio" orden={orden}>Servicio / Cotización</ThOrden>
+                    <ThOrden campo="ot" orden={orden}>OT</ThOrden>
+                    <ThOrden campo="precio" orden={orden} className="text-right">Monto facturado</ThOrden>
+                    <ThOrden campo="abonos" orden={orden} className="text-right">Abonos realizados</ThOrden>
+                    <ThOrden campo="saldo" orden={orden} className="text-right">Saldo pendiente</ThOrden>
+                    <ThOrden campo="cuenta" orden={orden}>Cuenta del abono</ThOrden>
+                    <ThOrden campo="estado" orden={orden}>Estado de cobranza</ThOrden>
+                    <ThOrden campo="cuotas" orden={orden} className="text-center">Cuotas (P/T)</ThOrden>
+                    <ThOrden campo="proximo" orden={orden}>Fecha de vencimiento</ThOrden>
+                    <ThOrden campo="mora" orden={orden} className="text-center">Mora</ThOrden>
                     <th className="table-th text-right">Acciones</th>
                   </tr></thead>
                   <tbody className="divide-y divide-slate-100">
@@ -797,26 +797,6 @@ export default function Cobros() {
         archivo={otAbierta?.archivo}
       />
     </>
-  );
-}
-
-function ThOrden({ col, filtros, ordenarPor, align = 'left', children }) {
-  const activo = filtros.orden === col;
-  const flecha = !activo ? '↕' : filtros.direccion === 'asc' ? '↑' : '↓';
-  const alignCls = align === 'right' ? 'text-right' : align === 'center' ? 'text-center' : 'text-left';
-  const justifyCls = align === 'right' ? 'justify-end' : align === 'center' ? 'justify-center' : 'justify-start';
-  return (
-    <th className={`table-th ${alignCls}`}>
-      <button
-        type="button"
-        onClick={() => ordenarPor(col)}
-        className={`inline-flex items-center gap-1 w-full ${justifyCls} hover:text-carbon-800 focus:outline-none ${activo ? 'text-carbon-800' : ''}`}
-        aria-sort={!activo ? 'none' : filtros.direccion === 'asc' ? 'ascending' : 'descending'}
-      >
-        <span>{children}</span>
-        <span className={`text-[10px] ${activo ? 'opacity-100' : 'opacity-40'}`}>{flecha}</span>
-      </button>
-    </th>
   );
 }
 

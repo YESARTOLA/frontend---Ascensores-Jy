@@ -37,6 +37,8 @@ import {
   tramoDeUnDia, tramosDeServicio, payloadDias, errorDeTramos, resumenProgramacion
 } from '../utils/programacion.js';
 import { precioMensualDelPlan } from '../utils/planMantenimiento.js';
+import { useOrdenLocal } from '../hooks/useOrdenTabla.js';
+import ThOrden from '../components/common/ThOrden.jsx';
 
 const ROLES_ASIG = ['Responsable principal', 'Apoyo técnico', 'Especialista', 'Supervisor técnico'];
 const TIPOS_EVIDENCIA = ['Foto', 'Video', 'Documento', 'Otro'];
@@ -376,6 +378,17 @@ export default function ServicioDetalle() {
     window.addEventListener('beforeunload', avisar);
     return () => window.removeEventListener('beforeunload', avisar);
   }, [hayComentariosSinGuardar]);
+
+  // Orden por columna de la tabla de entregas. Va antes del return temprano
+  // para que el orden elegido sobreviva a las recargas de cargar().
+  // «Documentos» ordena por cuántos tiene (la celda muestra Ver / N documentos).
+  const { filas: entregasOrdenadas, orden: ordenEntregas } = useOrdenLocal(s?.entregas, {
+    fecha: 'fecha_entrega',
+    tipo: 'tipo_entrega',
+    descripcion: 'descripcion',
+    estado: 'estado_entrega',
+    documentos: en => documentosDeEntrega(en).length || null
+  });
 
   // Habilita / revoca el cierre de un servicio cuyo plazo venció (solo super admin).
   const cambiarHabilitacionCierre = async (habilitar) => {
@@ -1937,12 +1950,14 @@ export default function ServicioDetalle() {
                 <div className="hidden sm:block overflow-x-auto scroll-thin">
                   <table className="table-base">
                     <thead><tr>
-                      <th className="table-th">Fecha</th><th className="table-th">Tipo</th>
-                      <th className="table-th">Descripción</th><th className="table-th">Estado</th>
-                      <th className="table-th">Documentos</th>
+                      <ThOrden campo="fecha" orden={ordenEntregas}>Fecha</ThOrden>
+                      <ThOrden campo="tipo" orden={ordenEntregas}>Tipo</ThOrden>
+                      <ThOrden campo="descripcion" orden={ordenEntregas}>Descripción</ThOrden>
+                      <ThOrden campo="estado" orden={ordenEntregas}>Estado</ThOrden>
+                      <ThOrden campo="documentos" orden={ordenEntregas}>Documentos</ThOrden>
                     </tr></thead>
                     <tbody className="divide-y divide-slate-100">
-                      {s.entregas.map(en => (
+                      {entregasOrdenadas.map(en => (
                         <tr key={en.id}>
                           <td className="table-td text-xs">{formatFecha(en.fecha_entrega)}</td>
                           <td className="table-td"><span className="badge-blue">{en.tipo_entrega}</span></td>
@@ -1958,7 +1973,7 @@ export default function ServicioDetalle() {
                     pasa a ser una tarjeta con la misma información y el mismo
                     acceso al archivo. */}
                 <ul className="sm:hidden space-y-2.5">
-                  {s.entregas.map(en => (
+                  {entregasOrdenadas.map(en => (
                     <li key={en.id} className="rounded-lg ring-1 ring-slate-200 p-3">
                       <div className="flex items-start justify-between gap-2 flex-wrap">
                         <span className="badge-blue">{en.tipo_entrega}</span>

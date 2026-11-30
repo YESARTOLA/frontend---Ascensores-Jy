@@ -36,7 +36,7 @@ export default function MobileNav({ onMas }) {
       { to: '/', label: 'Inicio', icon: 'home' },
       // Asignaciones: módulo oculto para todos los roles (ver App.jsx).
       { to: '/calendario', label: 'Agenda', icon: 'calendar' },
-      { to: '/recordatorios', label: 'Recordatorios', icon: 'doc' }
+      { to: '/recordatorios', label: 'Historial', icon: 'doc' }
     ];
   } else if (rol === 'contabilidad') {
     items = [

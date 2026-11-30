@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { useToast } from '../common/Toast.jsx';
 import { cuentasBancariasService } from '../../services';
+import { useOrdenLocal } from '../../hooks/useOrdenTabla.js';
+import ThOrden from '../common/ThOrden.jsx';
 
 const formVacio = (catalogos) => ({
   nombre: '',
@@ -22,6 +24,17 @@ export default function CuentasBancariasPanel() {
   const [form, setForm] = useState(formVacio({}));
   const [guardando, setGuardando] = useState(false);
   const guardandoRef = useRef(false);
+  // Orden visual por cabecera: solo reordena la tabla; el «Orden de aparición»
+  // guardado de cada cuenta no se toca.
+  const { filas: cuentasOrdenadas, orden: ordenTabla } = useOrdenLocal(cuentas, {
+    orden: 'orden',
+    nombre: 'nombre',
+    banco: 'banco',
+    tipo_moneda: c => `${c.tipo_cuenta} · ${c.moneda}`,
+    numero: 'numero_cuenta',
+    cci: 'cci',
+    titular: 'titular'
+  });
 
   const recargar = async () => {
     setCargando(true);
@@ -183,18 +196,18 @@ export default function CuentasBancariasPanel() {
             <table className="table-base">
               <thead>
                 <tr>
-                  <th className="table-th text-center">Orden</th>
-                  <th className="table-th">Nombre</th>
-                  <th className="table-th">Banco</th>
-                  <th className="table-th">Tipo / Moneda</th>
-                  <th className="table-th">N° de cuenta</th>
-                  <th className="table-th">CCI</th>
-                  <th className="table-th">Titular</th>
+                  <ThOrden campo="orden" orden={ordenTabla} className="text-center">Orden</ThOrden>
+                  <ThOrden campo="nombre" orden={ordenTabla}>Nombre</ThOrden>
+                  <ThOrden campo="banco" orden={ordenTabla}>Banco</ThOrden>
+                  <ThOrden campo="tipo_moneda" orden={ordenTabla}>Tipo / Moneda</ThOrden>
+                  <ThOrden campo="numero" orden={ordenTabla}>N° de cuenta</ThOrden>
+                  <ThOrden campo="cci" orden={ordenTabla}>CCI</ThOrden>
+                  <ThOrden campo="titular" orden={ordenTabla}>Titular</ThOrden>
                   <th className="table-th text-right">Acciones</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-carbon-100">
-                {cuentas.map(c => (
+                {cuentasOrdenadas.map(c => (
                   <tr key={c.id} className="table-row-hover">
                     <td className="table-td text-xs text-center">{c.orden}</td>
                     <td className="table-td text-xs font-medium">{c.nombre}</td>

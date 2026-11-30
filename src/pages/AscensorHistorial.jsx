@@ -7,6 +7,8 @@ import Modal from '../components/common/Modal.jsx';
 import { FileLink } from '../components/common/FilePreview.jsx';
 import { ArchivosEntrega, documentosDeEntrega } from '../components/entregas/DocumentosEntrega.jsx';
 import { useToast } from '../components/common/Toast.jsx';
+import ThOrden from '../components/common/ThOrden.jsx';
+import { useOrdenLocal } from '../hooks/useOrdenTabla.js';
 import { formatFecha, formatFechaHora, badgeEstado, formatMonto, hoyISO, nombreEdificio, nombreCliente } from '../utils/formatters.js';
 import { generarFichaAscensorPDF } from '../utils/pdfReport.js';
 import { precioMensualDelPlan } from '../utils/planMantenimiento.js';
@@ -63,6 +65,15 @@ export default function AscensorHistorial() {
     finally { setSavingEdit(false); }
   };
 
+  // Antes de los return tempranos: es un hook.
+  const { filas: serviciosOrdenados, orden: ordenServicios } = useOrdenLocal(data?.servicios, {
+    tipo: 'tipo_servicio.nombre',
+    fecha: 'fecha_programada',
+    tecnicos: s => s.asignaciones?.map(a => a.tecnico?.nombre).join(', '),
+    estado: 'estado_servicio',
+    precio: precioOrdenServicio
+  });
+
   if (loading) return <Loader />;
   if (!data) return <p>Ascensor no encontrado</p>;
 
@@ -111,13 +122,13 @@ export default function AscensorHistorial() {
           <div className="overflow-x-auto scroll-thin">
             <table className="table-base">
               <thead><tr>
-                <th className="table-th">Código</th><th className="table-th">Tipo</th>
-                <th className="table-th">Fecha</th><th className="table-th">Técnicos</th>
-                <th className="table-th">Estado</th>{puedeVerPrecio && <th className="table-th text-right">Precio</th>}
+                <ThOrden campo="codigo" orden={ordenServicios}>Código</ThOrden><ThOrden campo="tipo" orden={ordenServicios}>Tipo</ThOrden>
+                <ThOrden campo="fecha" orden={ordenServicios}>Fecha</ThOrden><ThOrden campo="tecnicos" orden={ordenServicios}>Técnicos</ThOrden>
+                <ThOrden campo="estado" orden={ordenServicios}>Estado</ThOrden>{puedeVerPrecio && <ThOrden campo="precio" orden={ordenServicios} className="text-right">Precio</ThOrden>}
               </tr></thead>
               <tbody className="divide-y divide-slate-100">
                 {servicios.length === 0 && <tr><td colSpan="6" className="table-td text-center text-slate-400 py-4">Sin servicios</td></tr>}
-                {servicios.map(s => (
+                {serviciosOrdenados.map(s => (
                   <tr key={s.id} className="table-row-hover">
                     <td className="table-td"><Link to={`/servicios/${s.id}`} className="font-mono text-xs text-brand-700">{s.codigo}</Link></td>
                     <td className="table-td text-xs">{s.tipo_servicio?.nombre}</td>
@@ -258,6 +269,13 @@ export default function AscensorHistorial() {
       )}
     </>
   );
+}
+
+// Valor de orden de la columna Precio: el mismo importe que pinta
+// PrecioServicio («Sin costo» cuenta como 0).
+function precioOrdenServicio(s) {
+  if (s.sin_cobro === 1) return 0;
+  return precioMensualDelPlan(s)?.monto ?? s.precio_interno;
 }
 
 // Visita de plan: el importe es el mensual del plan (cubre todas las visitas

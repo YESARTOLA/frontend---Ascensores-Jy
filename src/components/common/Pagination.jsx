@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { siguienteOrden } from '../../utils/ordenTabla.js';
 
 /**
  * Hook reutilizable para listas paginadas server-side.
@@ -9,10 +10,18 @@ import { useEffect, useMemo, useState } from 'react';
  *   - sin paginar: [...]   (array directo)
  *
  * Estado expuesto:
- *   data, total, totalPages, page, pageSize, loading, setPage, setPageSize, recargar.
+ *   data, total, totalPages, page, pageSize, loading, setPage, setPageSize, recargar,
+ *   orden.
+ *
+ * ORDEN POR COLUMNA: `orden` = { campo, dir, alternar(campo) } se pasa tal cual
+ * a <ThOrden orden={orden}>. Con una columna activa, el fetcher recibe además
+ * `sort` y `dir`, y el backend ordena TODOS los registros filtrados antes de
+ * cortar la página (ver backend utils/paginacion.js: el controller declara qué
+ * columnas admite). Cambiar el orden vuelve a la página 1.
+ * `opts.ordenInicial` = { campo, dir } para arrancar ya ordenado.
  */
 export function usePaginatedList(fetcher, filtros = {}, opts = {}) {
-  const { initialPageSize = 25, deps = [] } = opts;
+  const { initialPageSize = 25, deps = [], ordenInicial = null } = opts;
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(initialPageSize);
   const [data, setData] = useState([]);
@@ -20,6 +29,7 @@ export function usePaginatedList(fetcher, filtros = {}, opts = {}) {
   const [totalPages, setTotalPages] = useState(1);
   const [loading, setLoading] = useState(true);
   const [version, setVersion] = useState(0);
+  const [estadoOrden, setEstadoOrden] = useState(() => ordenInicial ?? { campo: null, dir: 'asc' });
   // Campos extra que el endpoint devuelva junto a `data` (totales, resúmenes…).
   // Se exponen tal cual para que la página los use sin una segunda llamada, y
   // así no puedan desincronizarse de los filtros con los que se calcularon.
@@ -30,7 +40,8 @@ export function usePaginatedList(fetcher, filtros = {}, opts = {}) {
   useEffect(() => {
     let cancel = false;
     setLoading(true);
-    Promise.resolve(fetcher({ page, pageSize, ...filtros }))
+    const paramsOrden = estadoOrden.campo ? { sort: estadoOrden.campo, dir: estadoOrden.dir } : {};
+    Promise.resolve(fetcher({ page, pageSize, ...filtros, ...paramsOrden }))
       .then(res => {
         if (cancel) return;
         if (Array.isArray(res)) {
@@ -52,13 +63,19 @@ export function usePaginatedList(fetcher, filtros = {}, opts = {}) {
       .finally(() => { if (!cancel) setLoading(false); });
     return () => { cancel = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [page, pageSize, filtrosKey, version, ...deps]);
+  }, [page, pageSize, filtrosKey, version, estadoOrden, ...deps]);
 
   // Si cambian los filtros, volver a la primera página
   useEffect(() => { setPage(1); }, [filtrosKey]);
 
+  const alternar = useCallback((campo) => {
+    setEstadoOrden(prev => siguienteOrden(prev, campo));
+    setPage(1);
+  }, []);
+  const orden = useMemo(() => ({ ...estadoOrden, alternar }), [estadoOrden, alternar]);
+
   return {
-    data, total, totalPages, page, pageSize, loading, meta,
+    data, total, totalPages, page, pageSize, loading, meta, orden,
     setPage, setPageSize,
     recargar: () => setVersion(v => v + 1)
   };
