@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react';
-import { tecnicosService } from '../../services';
 import RangeCalendar from './RangeCalendar.jsx';
 
 // Claves que agregan estos filtros al estado de filtros de la pantalla.
@@ -20,14 +19,16 @@ export function contarFiltrosActivos(filtros) {
  * "En curso") y técnico asignado. Los resuelve el backend con
  * utils/filtrosAtencion.js. Son dos celdas de la rejilla del PanelFiltros.
  *
- * El selector solo ofrece usuarios con rol Técnico: la plantilla de técnicos
- * también tiene fichas sin usuario o de otros roles, que no se filtran aquí.
+ * El selector ofrece a quienes figuran asignados en los casos del módulo, que
+ * son exactamente los nombres de la columna Técnico (fichas sin usuario o de
+ * otros roles incluidas). `cargarTecnicos` es el endpoint del módulo:
+ * correctivosService.tecnicos / emergenciasService.tecnicos.
  */
-export default function FiltrosEjecucionTecnico({ filtros, setFiltros }) {
+export default function FiltrosEjecucionTecnico({ filtros, setFiltros, cargarTecnicos }) {
   const [tecnicos, setTecnicos] = useState([]);
   useEffect(() => {
-    tecnicosService.list({ solo_usuarios_tecnico: 1 }).then(setTecnicos).catch(() => setTecnicos([]));
-  }, []);
+    cargarTecnicos().then(setTecnicos).catch(() => setTecnicos([]));
+  }, [cargarTecnicos]);
   const ordenados = [...tecnicos].sort((a, b) => (a.nombre || '').localeCompare(b.nombre || '', 'es'));
   return (
     <>

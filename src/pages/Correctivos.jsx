@@ -276,7 +276,7 @@ export default function Correctivos() {
             <option value="">Todos los estados internos</option>
             {URGENCIAS.map(u => <option key={u.codigo} value={u.codigo}>{u.etiqueta}</option>)}
           </select>
-          <FiltrosEjecucionTecnico filtros={filtros} setFiltros={setFiltros} />
+          <FiltrosEjecucionTecnico filtros={filtros} setFiltros={setFiltros} cargarTecnicos={correctivosService.tecnicos} />
         </div>
       </PanelFiltros>
 

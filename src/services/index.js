@@ -223,6 +223,8 @@ export const facturasService = {
 export const emergenciasService = {
   list: (params) => api.get('/emergencias', { params }).then(r => r.data?.data ?? r.data),
   paginate: (params) => api.get('/emergencias', { params }).then(r => r.data),
+  // Opciones del filtro «Técnico»: quienes figuran asignados en las emergencias visibles.
+  tecnicos: () => api.get('/emergencias/tecnicos').then(r => r.data?.data ?? r.data),
   get: (id) => api.get(`/emergencias/${id}`).then(r => r.data?.data ?? r.data),
   create: (d) => api.post('/emergencias', d).then(r => r.data?.data ?? r.data),
   update: (id, d) => api.put(`/emergencias/${id}`, d).then(r => r.data?.data ?? r.data),
@@ -242,6 +244,8 @@ export const emergenciasService = {
 export const correctivosService = {
   list: (params) => api.get('/correctivos', { params }).then(r => r.data?.data ?? r.data),
   paginate: (params) => api.get('/correctivos', { params }).then(r => r.data),
+  // Opciones del filtro «Técnico»: quienes figuran asignados en los correctivos visibles.
+  tecnicos: () => api.get('/correctivos/tecnicos').then(r => r.data?.data ?? r.data),
   get: (id) => api.get(`/correctivos/${id}`).then(r => r.data?.data ?? r.data),
   create: (d) => api.post('/correctivos', d).then(r => r.data?.data ?? r.data),
   update: (id, d) => api.put(`/correctivos/${id}`, d).then(r => r.data?.data ?? r.data),
