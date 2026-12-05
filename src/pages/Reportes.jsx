@@ -27,11 +27,8 @@ const CATEGORIAS = [
   { codigo: 'mantenimientos',  label: 'Mantenimientos' },
   { codigo: 'emergencias',     label: 'Emergencias' },
   { codigo: 'correctivos',     label: 'Correctivos' },
-  { codigo: 'leads',           label: 'Leads' },
-  { codigo: 'atencion_rapida', label: 'Atención rápida' }
+  { codigo: 'leads',           label: 'Leads' }
 ];
-
-const ESTADOS_ATENCION = ['nueva', 'en_proceso', 'convertida', 'descartada'];
 
 // `ocultarPara: [rol…]` retira un reporte de la lista para esos roles. A
 // diferencia de `finanzas`, no es por el tipo de dato sino por decisión de
@@ -61,7 +58,6 @@ const TABS = [
   { key: 'Productividad técnicos', codigo: 'tecnicos', filtros: [] },
   // El Coordinador gestiona leads en su módulo, pero no accede a su reporte.
   { key: 'Leads', codigo: 'leads', categoria: 'leads', filtros: ['desde', 'hasta'], ocultarPara: ['coordinador'] },
-  { key: 'Atención rápida', codigo: 'atenciones_rapidas', categoria: 'atencion_rapida', filtros: ['desde', 'hasta', 'id_cliente', 'estado_atencion', 'nivel_urgencia'] },
   { key: 'Ascensores', codigo: 'ascensores', filtros: [] },
   { key: 'Hist. téc. ascensor', codigo: 'historial_tecnico_ascensor', filtros: ['id_ascensor'] },
   // Exclusivo del Super Admin: estado de los edificios por cliente (activos vs inactivos).
@@ -79,7 +75,6 @@ function fetcher(codigo, params) {
     case 'servicios_finalizados': return reportesService.serviciosFinalizados(params);
     case 'emergencias_atendidas': return reportesService.emergenciasAtendidas(params);
     case 'correctivos': return reportesService.correctivos(params);
-    case 'atenciones_rapidas': return reportesService.atencionesRapidas(params);
     case 'mantenimientos_cumplidos': return reportesService.mantenimientosCumplidos(params);
     case 'mantenimientos_vencidos': return reportesService.mantenimientosVencidos(params);
     case 'mantenimientos_por_cliente': return reportesService.mantenimientosPorCliente(params);
@@ -134,6 +129,9 @@ export default function Reportes() {
     () => CATEGORIAS.filter(c => c.codigo === 'todos' || tabsVisibles.some(t => t.categoria === c.codigo)),
     [tabsVisibles]
   );
+  // Una categoría recordada que ya no se ofrece (p. ej. la retirada «Atención
+  // rápida») vuelve a «Todos» en vez de dejar la lista de reportes vacía.
+  const categoriaActiva = categoriasVisibles.some(c => c.codigo === categoria) ? categoria : 'todos';
 
   useEffect(() => {
     Promise.all([
@@ -288,7 +286,7 @@ export default function Reportes() {
     if (filtros.id_tipo_servicio) partes.push(`Tipo: ${tipos.find(t => String(t.id) === String(filtros.id_tipo_servicio))?.nombre || filtros.id_tipo_servicio}`);
     if (filtros.estado_servicio) partes.push(`Estado: ${filtros.estado_servicio}`);
     if (filtros.estado_emergencia) partes.push(`Estado emerg.: ${filtros.estado_emergencia}`);
-    if (filtros.nivel_urgencia) partes.push(`${tab.codigo === 'atenciones_rapidas' ? 'Urgencia' : 'Estado interno'}: ${etiquetaUrgencia(filtros.nivel_urgencia)}`);
+    if (filtros.nivel_urgencia) partes.push(`Estado interno: ${etiquetaUrgencia(filtros.nivel_urgencia)}`);
     if (filtros.id_cuenta_bancaria) {
       const cb = cuentasBancarias.find(c => String(c.id) === String(filtros.id_cuenta_bancaria));
       partes.push(`Cuenta: ${cb ? `${cb.banco} · ${cb.nombre}` : filtros.id_cuenta_bancaria}`);
@@ -388,7 +386,7 @@ ${analisis.length ? `<br/><div class="h">Resumen analítico</div><ul>${analisis.
                   seleccionarTab(visibles[0]);
                 }
               }}
-              className={`px-3 py-1.5 text-xs uppercase tracking-wide font-semibold rounded-md whitespace-nowrap ${categoria === c.codigo ? 'bg-brand-600 text-white' : 'text-slate-500 hover:bg-slate-100'}`}>
+              className={`px-3 py-1.5 text-xs uppercase tracking-wide font-semibold rounded-md whitespace-nowrap ${categoriaActiva === c.codigo ? 'bg-brand-600 text-white' : 'text-slate-500 hover:bg-slate-100'}`}>
               {c.label}
             </button>
           ))}
@@ -398,7 +396,7 @@ ${analisis.length ? `<br/><div class="h">Resumen analítico</div><ul>${analisis.
       <div className="card mb-4">
         <div className="px-2 py-2 flex gap-1 overflow-x-auto scroll-thin">
           {tabsVisibles
-            .filter(t => categoria === 'todos' || t.categoria === categoria)
+            .filter(t => categoriaActiva === 'todos' || t.categoria === categoriaActiva)
             .map(t => (
               <button key={t.codigo} onClick={() => seleccionarTab(t)}
                 className={`px-3 py-1.5 text-sm rounded-md whitespace-nowrap ${tab.codigo === t.codigo ? 'bg-brand-50 text-brand-700 font-medium' : 'text-slate-600 hover:bg-slate-100'}`}>
@@ -489,19 +487,10 @@ ${analisis.length ? `<br/><div class="h">Resumen analítico</div><ul>${analisis.
                 </select>
               </div>
             )}
-            {tab.filtros.includes('estado_atencion') && (
-              <div>
-                <label className="label">Estado atención</label>
-                <select className="select" value={filtros.estado_atencion || ''} onChange={e => setF('estado_atencion', e.target.value)}>
-                  <option value="">Todos</option>
-                  {ESTADOS_ATENCION.map(s => <option key={s} value={s}>{s}</option>)}
-                </select>
-              </div>
-            )}
             {tab.filtros.includes('nivel_urgencia') && (
               <div>
-                {/* Emergencias y correctivos: «Estado interno»; atención rápida: urgencia. */}
-                <label className="label">{tab.codigo === 'atenciones_rapidas' ? 'Urgencia' : 'Estado interno'}</label>
+                {/* Emergencias y correctivos: «Estado interno». */}
+                <label className="label">Estado interno</label>
                 <select className="select" value={filtros.nivel_urgencia || ''} onChange={e => setF('nivel_urgencia', e.target.value)}>
                   <option value="">Todas</option>
                   {(OPCIONES_URGENCIA_REPORTE[tab.codigo] || []).map(u => <option key={u.codigo} value={u.codigo}>{u.etiqueta}</option>)}
@@ -604,7 +593,6 @@ ${analisis.length ? `<br/><div class="h">Resumen analítico</div><ul>${analisis.
             {tab.codigo === 'servicios_finalizados' && Array.isArray(data) && <TablaServiciosFinalizados data={datosTabla} orden={orden} puedeVerPrecio={puedeVerPrecio} />}
             {tab.codigo === 'emergencias_atendidas' && Array.isArray(data) && <TablaEmergencias data={datosTabla} orden={orden} />}
             {tab.codigo === 'correctivos' && Array.isArray(data) && <TablaCorrectivos data={datosTabla} orden={orden} />}
-            {tab.codigo === 'atenciones_rapidas' && Array.isArray(data) && <TablaAtencionesRapidas data={datosTabla} orden={orden} />}
             {tab.codigo === 'mantenimientos_cumplidos' && Array.isArray(data) && <TablaMantenimientosCumplidos data={datosTabla} orden={orden} puedeVerPrecio={puedeVerPrecio} />}
             {tab.codigo === 'mantenimientos_vencidos' && Array.isArray(data) && <TablaMantVencidos data={datosTabla} orden={orden} />}
             {tab.codigo === 'mantenimientos_por_cliente' && Array.isArray(data) && <TablaMantPorCliente data={datosTabla} orden={orden} />}
@@ -650,11 +638,6 @@ const SIN_ORDEN = { campo: null, dir: 'asc' };
 /** Técnicos asignados tal como los muestra la celda. */
 const tecnicosDe = (servicio) => servicio?.asignaciones?.map(a => a.tecnico?.nombre).join(', ');
 
-// Urgencia de Atención rápida por gravedad y no alfabética: ascendente va de
-// baja a alta.
-const RANGO_URGENCIA = { baja: 1, media: 2, alta: 3 };
-const rangoUrgencia = (fila) => RANGO_URGENCIA[fila?.nivel_urgencia] ?? null;
-
 // Emergencias y correctivos tienen su propio «estado interno» informativo
 // (utils/urgenciaAtencion.js): se ordena por el orden de sus opciones y los
 // valores anteriores (alta/media/baja) van detrás.
@@ -667,8 +650,7 @@ const rangoUrgenciaDe = (modulo) => (fila) => {
 // Opciones del filtro «Urgencia» según el reporte.
 const OPCIONES_URGENCIA_REPORTE = {
   emergencias_atendidas: opcionesUrgencia('emergencia'),
-  correctivos: opcionesUrgencia('correctivo'),
-  atenciones_rapidas: ['alta', 'media', 'baja'].map(codigo => ({ codigo, etiqueta: etiquetaUrgencia(codigo) }))
+  correctivos: opcionesUrgencia('correctivo')
 };
 
 // Reportes que no son una lista: lo que se ordena es su listado interno.
@@ -700,7 +682,6 @@ function columnasOrdenReporte(codigo) {
     case 'servicios_finalizados': return COLUMNAS_SERVICIOS_FINALIZADOS;
     case 'emergencias_atendidas': return COLUMNAS_EMERGENCIAS;
     case 'correctivos': return COLUMNAS_CORRECTIVOS;
-    case 'atenciones_rapidas': return COLUMNAS_ATENCIONES_RAPIDAS;
     case 'mantenimientos_cumplidos': return COLUMNAS_MANT_CUMPLIDOS;
     case 'mantenimientos_vencidos': return COLUMNAS_SERVICIO;
     case 'mantenimientos_por_cliente': return COLUMNAS_MANT_POR_CLIENTE;
@@ -884,48 +865,6 @@ function TablaCorrectivos({ data, orden }) {
             <td className="table-td"><span className={badgeEstado(c.estado_correctivo)}>{c.estado_correctivo}</span></td>
             <td className="table-td font-mono text-xs">{c.servicio?.codigo || '—'}</td>
             <td className="table-td text-xs">{tecnicosDe(c.servicio) || '—'}</td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
-  );
-}
-
-const COLUMNAS_ATENCIONES_RAPIDAS = {
-  recibida: 'date_time_registration',
-  contacto: 'nombre_contacto',
-  telefono: 'telefono',
-  cliente: 'cliente.nombre',
-  ascensor: 'ascensor.codigo',
-  tipo_solicitud: 'tipo_solicitud',
-  urgencia: rangoUrgencia,
-  estado: 'estado_atencion',
-  servicio: 'id_servicio_convertido'
-};
-
-function TablaAtencionesRapidas({ data, orden }) {
-  if (data.length === 0) return <EmptyState title="Sin atenciones rápidas" />;
-  return (
-    <table className="table-base">
-      <thead><tr>
-        <ThOrden campo="recibida" orden={orden}>Recibida</ThOrden><ThOrden campo="contacto" orden={orden}>Contacto</ThOrden>
-        <ThOrden campo="telefono" orden={orden}>Teléfono</ThOrden><ThOrden campo="cliente" orden={orden}>Cliente</ThOrden>
-        <ThOrden campo="ascensor" orden={orden}>Ascensor</ThOrden><ThOrden campo="tipo_solicitud" orden={orden}>Tipo solicitud</ThOrden>
-        <ThOrden campo="urgencia" orden={orden}>Urgencia</ThOrden><ThOrden campo="estado" orden={orden}>Estado</ThOrden>
-        <ThOrden campo="servicio" orden={orden}>Servicio</ThOrden>
-      </tr></thead>
-      <tbody className="divide-y divide-slate-100">
-        {data.map((a, idx) => (
-          <tr key={a.id ?? `row-${idx}`}>
-            <td className="table-td text-xs">{formatFechaHora(a.date_time_registration)}</td>
-            <td className="table-td text-xs">{a.nombre_contacto}</td>
-            <td className="table-td font-mono text-xs">{a.telefono}</td>
-            <td className="table-td text-xs">{a.cliente?.nombre || '—'}</td>
-            <td className="table-td font-mono text-xs">{a.ascensor?.codigo || '—'}</td>
-            <td className="table-td text-xs">{a.tipo_solicitud || '—'}</td>
-            <td className="table-td"><span className={a.nivel_urgencia === 'alta' ? 'badge-red' : 'badge-amber'}>{a.nivel_urgencia}</span></td>
-            <td className="table-td"><span className={badgeEstado(a.estado_atencion)}>{a.estado_atencion}</span></td>
-            <td className="table-td font-mono text-xs">{a.id_servicio_convertido ? `#${a.id_servicio_convertido}` : '—'}</td>
           </tr>
         ))}
       </tbody>

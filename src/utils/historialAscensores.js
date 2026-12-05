@@ -22,7 +22,7 @@ export const AYUDA_TIPO = {
   mantenimiento: 'Visitas de mantenimiento (planes y servicios de mantenimiento)',
   correctivo: 'Correctivos registrados en el módulo de Correctivos',
   emergencia: 'Emergencias registradas en el módulo de Emergencias',
-  atencion_rapida: 'Atenciones rápidas ligadas al ascensor',
+  atencion_rapida: 'Servicios cuyo subtipo es de atención rápida',
   proyecto: 'Proyectos que incluyen al ascensor',
   servicio: 'Servicios sin módulo operativo',
   observacion: 'Observaciones técnicas de sus servicios (incluye las que generaron alerta)',

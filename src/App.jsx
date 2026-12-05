@@ -60,7 +60,7 @@ import Emergencias from './pages/Emergencias.jsx';
 import Correctivos from './pages/Correctivos.jsx';
 import Mantenimientos from './pages/Mantenimientos.jsx';
 import Leads from './pages/Leads.jsx';
-import AtencionesRapidas from './pages/AtencionesRapidas.jsx';
+import Proveedores from './pages/Proveedores.jsx';
 import Calendario from './pages/Calendario.jsx';
 import Recordatorios from './pages/Recordatorios.jsx';
 import Contabilidad from './pages/Contabilidad.jsx';
@@ -139,7 +139,9 @@ export default function App() {
         <Route path="/correctivos" element={<RequireAlcance ambito="servicios"><Correctivos /></RequireAlcance>} />
         <Route path="/mantenimientos" element={<RequireAlcance ambito="servicios"><Mantenimientos /></RequireAlcance>} />
         <Route path="/leads" element={<RequireRole allow={['super_admin','admin','vendedora','coordinador','central_ventas']}><Leads /></RequireRole>} />
-        <Route path="/atenciones-rapidas" element={<RequireAlcance ambito="servicios"><AtencionesRapidas /></RequireAlcance>} />
+        <Route path="/proveedores" element={<RequireRole allow={['super_admin','admin','coordinador']}><Proveedores /></RequireRole>} />
+        {/* «Atención rápida» se reemplazó por Proveedores: los enlaces viejos llevan allí. */}
+        <Route path="/atenciones-rapidas" element={<Navigate to="/proveedores" replace />} />
         <Route path="/calendario" element={<Calendario />} />
         <Route path="/recordatorios" element={<Recordatorios />} />
         <Route path="/contabilidad" element={<Contabilidad />} />

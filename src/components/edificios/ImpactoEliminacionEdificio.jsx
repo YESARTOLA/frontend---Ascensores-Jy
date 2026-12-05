@@ -40,7 +40,6 @@ export default function ImpactoEliminacionEdificio({ edificio }) {
     ['servicios', elim.servicios, 'servicio / proyecto', 'servicios / proyectos'],
     ['emergencias', elim.emergencias, 'emergencia', 'emergencias'],
     ['correctivos', elim.correctivos, 'correctivo', 'correctivos'],
-    ['atenciones', elim.atenciones_rapidas, 'atención rápida', 'atenciones rápidas'],
     ['cobros', elim.cobros, 'cobro', 'cobros'],
     ['pagos', elim.pagos, 'pago registrado', 'pagos registrados'],
     ['facturas', elim.facturas, 'factura', 'facturas']

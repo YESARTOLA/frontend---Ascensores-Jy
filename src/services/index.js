@@ -332,12 +332,12 @@ export const leadsService = {
   eliminarDocumento: (id, idVinculo) => api.delete(`/leads/${id}/documentos/${idVinculo}`).then(r => r.data)
 };
 
-export const atencionesRapidasService = {
-  list: (params) => api.get('/atenciones-rapidas', { params }).then(r => r.data?.data ?? r.data),
-  paginate: (params) => api.get('/atenciones-rapidas', { params }).then(r => r.data),
-  create: (d) => api.post('/atenciones-rapidas', d).then(r => r.data?.data ?? r.data),
-  update: (id, d) => api.put(`/atenciones-rapidas/${id}`, d).then(r => r.data?.data ?? r.data),
-  convertir: (id, payload) => api.post(`/atenciones-rapidas/${id}/convertir`, payload).then(r => r.data?.data ?? r.data)
+export const proveedoresService = {
+  paginate: (params) => api.get('/proveedores', { params }).then(r => r.data),
+  servicios: () => api.get('/proveedores/servicios').then(r => r.data?.data ?? r.data),
+  create: (d) => api.post('/proveedores', d).then(r => r.data?.data ?? r.data),
+  update: (id, d) => api.put(`/proveedores/${id}`, d).then(r => r.data?.data ?? r.data),
+  remove: (id) => api.delete(`/proveedores/${id}`).then(r => r.data?.data ?? r.data)
 };
 
 export const calendarioService = {
@@ -361,7 +361,6 @@ export const reportesService = {
   abonosRegistrados: (params) => api.get('/reportes/abonos-registrados', { params }).then(r => r.data?.data ?? r.data),
   emergenciasAtendidas: (params) => api.get('/reportes/emergencias-atendidas', { params }).then(r => r.data?.data ?? r.data),
   correctivos: (params) => api.get('/reportes/correctivos', { params }).then(r => r.data?.data ?? r.data),
-  atencionesRapidas: (params) => api.get('/reportes/atenciones-rapidas', { params }).then(r => r.data?.data ?? r.data),
   serviciosFinalizados: (params) => api.get('/reportes/servicios-finalizados', { params }).then(r => r.data?.data ?? r.data),
   pendientesDeCobro: (params) => api.get('/reportes/pendientes-de-cobro', { params }).then(r => r.data?.data ?? r.data),
   cobrosVencidos: (params) => api.get('/reportes/cobros-vencidos', { params }).then(r => r.data?.data ?? r.data),

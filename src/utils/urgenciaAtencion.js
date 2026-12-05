@@ -30,7 +30,7 @@ export const URGENCIAS = {
 // Valor con que nace el registro (preseleccionado en los formularios).
 export const URGENCIA_INICIAL = { emergencia: 'en_seguimiento', correctivo: 'programacion' };
 
-// Niveles de antes del cambio (y los de Atención rápida, que los conserva).
+// Niveles de antes del cambio.
 const NIVELES_ANTERIORES = { alta: 'Alta', media: 'Media', baja: 'Baja', seguimiento: 'Seguimiento' };
 
 const opcion = (valor) =>

@@ -263,7 +263,7 @@ function DetalleRegistros({ filtros, onTipo, puedeAbrirFicha }) {
 
 function FilaRegistro({ r, conColumnaAscensor, puedeAbrirFicha }) {
   const etiquetaFecha = {
-    emergencia: 'Reportada', correctivo: 'Reportado', atencion_rapida: 'Recibida', observacion: 'Registrada'
+    emergencia: 'Reportada', correctivo: 'Reportado', observacion: 'Registrada'
   }[r.tipo] || 'Programado';
   return (
     <tr className="table-row-hover align-top">
@@ -285,9 +285,8 @@ function FilaRegistro({ r, conColumnaAscensor, puedeAbrirFicha }) {
         <div className="text-sm text-slate-800 whitespace-pre-line line-clamp-3" title={r.titulo}>{r.titulo || '—'}</div>
         {r.detalle && <div className="text-xs text-slate-500 mt-0.5 line-clamp-2" title={r.detalle}>{r.detalle}</div>}
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1 text-[11px] text-slate-500">
-          {/* En emergencias y correctivos es el «estado interno»; en atención rápida, la urgencia. */}
-          {r.urgencia && <span>{r.tipo === 'atencion_rapida' ? 'Urgencia' : 'Estado interno'}: <span className="font-medium text-slate-700">{etiquetaUrgencia(r.urgencia)}</span></span>}
-          {r.responsable && <span>Responsable: <span className="font-medium text-slate-700">{r.responsable}</span></span>}
+          {/* En emergencias y correctivos es el «estado interno». */}
+          {r.urgencia && <span>Estado interno: <span className="font-medium text-slate-700">{etiquetaUrgencia(r.urgencia)}</span></span>}
           {r.alerta && r.destinatarios_alerta?.length > 0 && (
             <span>Alerta a: <span className="font-medium text-rose-700">{r.destinatarios_alerta.join(', ')}</span></span>
           )}

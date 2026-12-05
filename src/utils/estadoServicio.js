@@ -104,7 +104,6 @@ export function expedienteCongelado(estadoServicio, esAdministracion) {
 // deriva el servicio que atiende el caso. Espejo de backend/utils/estadoAtencion.js.
 export const ESTADOS_EMERGENCIA = ['En atención', 'Atendida', 'Cancelada'];
 export const ESTADOS_CORRECTIVO = ['En atención', 'Atendido', 'Cancelado'];
-export const ESTADOS_ATENCION_RAPIDA = ['nueva', 'convertida', 'descartada'];
 
 // Cerrado = ya no está en atención (atendido o cancelado): no se edita.
 export function esEmergenciaCerrada(estado) {
@@ -141,8 +140,4 @@ export function puedeEditarRegistrosEmergencia(servicio, user) {
     return (servicio.asignaciones || []).some(a => a.id_tecnico === user.id_tecnico && a.estado !== 0);
   }
   return true;
-}
-
-export function esAtencionRapidaConvertida(estado) {
-  return estado === 'convertida';
 }

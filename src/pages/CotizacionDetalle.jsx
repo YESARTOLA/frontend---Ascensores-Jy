@@ -1039,7 +1039,6 @@ export default function CotizacionDetalle() {
             const moduloDestino = modulo === 'emergencia' ? 'Emergencias'
               : modulo === 'correctivo' ? 'Correctivos'
               : modulo === 'mantenimiento' ? 'Mantenimientos'
-              : modulo === 'atencion_rapida' ? 'Atención rápida'
               : null;
             return (
               <div className="text-sm text-carbon-700">
