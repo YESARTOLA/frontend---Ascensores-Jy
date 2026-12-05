@@ -4,6 +4,7 @@ import { empresasEmisorasService } from '../../services';
 import { useAuth } from '../../features/auth/AuthContext.jsx';
 import { useOrdenLocal } from '../../hooks/useOrdenTabla.js';
 import ThOrden from '../common/ThOrden.jsx';
+import { EVENTO_EMPRESAS_CAMBIARON } from '../../utils/cuentasEmpresa.js';
 
 /** Texto de la columna «Contacto»: teléfono y correo. */
 const contactoDe = (emp) => [emp.telefono, emp.correo].filter(Boolean).join(' · ');
@@ -53,6 +54,10 @@ export default function EmpresasEmisorasPanel() {
 
   useEffect(() => { recargar(); }, []);
 
+  // Tras crear, editar o eliminar, el panel de cuentas bancarias (que vincula
+  // cada cuenta a sus empresas) refresca su lista de empresas.
+  const avisarCambio = () => window.dispatchEvent(new Event(EVENTO_EMPRESAS_CAMBIARON));
+
   const empezarNueva = () => {
     setEditandoId(null);
     setForm(formVacio());
@@ -93,6 +98,7 @@ export default function EmpresasEmisorasPanel() {
       }
       empezarNueva();
       await recargar();
+      avisarCambio();
     } catch (err) {
       toast.error(err.response?.data?.error || 'Error al guardar la empresa');
     } finally {
@@ -119,6 +125,7 @@ export default function EmpresasEmisorasPanel() {
       toast.success('Empresa eliminada');
       if (editandoId === empresa.id) empezarNueva();
       await recargar();
+      avisarCambio();
     } catch (err) {
       toast.error(err.response?.data?.error || 'Error al eliminar');
     }

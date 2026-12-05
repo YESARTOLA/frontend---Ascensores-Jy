@@ -138,7 +138,9 @@ export default function Reportes() {
   useEffect(() => {
     Promise.all([
       clientesService.list().catch(() => []),
-      tecnicosService.list().catch(() => []),
+      // Con los ELIMINADOS: su historial sigue en los reportes y se debe poder
+      // filtrar por ellos (van rotulados en el selector).
+      tecnicosService.list({ incluir_eliminados: 1 }).catch(() => []),
       tiposServicioService.list().catch(() => []),
       ascensoresService.list().catch(() => []),
       cuentasBancariasService.list().catch(() => [])
@@ -438,7 +440,7 @@ ${analisis.length ? `<br/><div class="h">Resumen analítico</div><ul>${analisis.
                 <label className="label">Técnico</label>
                 <select className="select" value={filtros.id_tecnico || ''} onChange={e => setF('id_tecnico', e.target.value)}>
                   <option value="">Todos</option>
-                  {tecnicos.map(t => <option key={t.id} value={t.id}>{t.nombre}</option>)}
+                  {tecnicos.map(t => <option key={t.id} value={t.id}>{t.nombre}{t.fecha_eliminacion ? ' (eliminado)' : ''}</option>)}
                 </select>
               </div>
             )}
@@ -1452,7 +1454,11 @@ function TablaTecnicos({ data, orden }) {
       <tbody className="divide-y divide-slate-100">
         {data.map((t, idx) => (
           <tr key={t.id ?? `row-${idx}`}>
-            <td className="table-td">{t.nombre}</td>
+            <td className="table-td">
+              {t.nombre}
+              {/* Técnico eliminado: su historial se conserva en el reporte. */}
+              {t.eliminado && <span className="ml-1.5 text-xs text-slate-400">(eliminado)</span>}
+            </td>
             <td className="table-td"><span className={badgeEstado(t.estado_operativo)}>{t.estado_operativo}</span></td>
             <td className="table-td text-center" {...celdaNumerica(t.asignados, FORMATO_EXCEL.entero)}>{t.asignados}</td>
             <td className="table-td text-center" {...celdaNumerica(t.enCurso, FORMATO_EXCEL.entero)}>{t.enCurso}</td>

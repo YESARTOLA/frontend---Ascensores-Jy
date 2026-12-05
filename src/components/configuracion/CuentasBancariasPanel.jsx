@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { useToast } from '../common/Toast.jsx';
-import { cuentasBancariasService } from '../../services';
+import { cuentasBancariasService, empresasEmisorasService } from '../../services';
 import { useOrdenLocal } from '../../hooks/useOrdenTabla.js';
 import ThOrden from '../common/ThOrden.jsx';
+import { EVENTO_EMPRESAS_CAMBIARON } from '../../utils/cuentasEmpresa.js';
 
-const formVacio = (catalogos) => ({
+const formVacio = (catalogos, empresas = []) => ({
   nombre: '',
   banco: '',
   tipo_cuenta: catalogos?.tipos_cuenta?.[0]?.codigo || '',
@@ -12,13 +13,19 @@ const formVacio = (catalogos) => ({
   numero_cuenta: '',
   cci: '',
   titular: '',
-  orden: 0
+  orden: 0,
+  // Con una sola empresa no hay nada que elegir: se propone esa.
+  ids_empresas: empresas.length === 1 ? [empresas[0].id] : []
 });
+
+/** Razones sociales de las empresas activas de la cuenta. */
+const empresasDe = (c) => (c.empresas || []).map(e => e.razon_social).join(', ');
 
 export default function CuentasBancariasPanel() {
   const toast = useToast();
   const [catalogos, setCatalogos] = useState({ tipos_cuenta: [], monedas: [] });
   const [cuentas, setCuentas] = useState([]);
+  const [empresas, setEmpresas] = useState([]);
   const [cargando, setCargando] = useState(false);
   const [editandoId, setEditandoId] = useState(null);
   const [form, setForm] = useState(formVacio({}));
@@ -33,7 +40,8 @@ export default function CuentasBancariasPanel() {
     tipo_moneda: c => `${c.tipo_cuenta} · ${c.moneda}`,
     numero: 'numero_cuenta',
     cci: 'cci',
-    titular: 'titular'
+    titular: 'titular',
+    empresas: empresasDe
   });
 
   const recargar = async () => {
@@ -46,17 +54,41 @@ export default function CuentasBancariasPanel() {
     }
   };
 
+  const cargarEmpresas = () => empresasEmisorasService.list()
+    .then(es => {
+      const lista = Array.isArray(es) ? es : [];
+      setEmpresas(lista);
+      // Una empresa eliminada deja de ofrecerse en el formulario.
+      setForm(f => ({ ...f, ids_empresas: f.ids_empresas.filter(id => lista.some(e => e.id === id)) }));
+      return lista;
+    })
+    .catch(() => []);
+
   useEffect(() => {
-    cuentasBancariasService.catalogos().then(c => {
+    Promise.all([cuentasBancariasService.catalogos(), cargarEmpresas()]).then(([c, emps]) => {
       setCatalogos(c);
-      setForm(f => ({ ...formVacio(c), ...f, tipo_cuenta: f.tipo_cuenta || c.tipos_cuenta?.[0]?.codigo || '', moneda: f.moneda || c.monedas?.[0]?.codigo || '' }));
+      setForm(f => {
+        const base = formVacio(c, emps);
+        return {
+          ...base, ...f,
+          tipo_cuenta: f.tipo_cuenta || base.tipo_cuenta,
+          moneda: f.moneda || base.moneda,
+          ids_empresas: f.ids_empresas.length ? f.ids_empresas : base.ids_empresas
+        };
+      });
     });
     recargar();
+    // Empresas creadas, editadas o eliminadas en el panel de al lado: se
+    // refrescan la lista del formulario y los nombres de la tabla.
+    const alCambiarEmpresas = () => { cargarEmpresas(); recargar(); };
+    window.addEventListener(EVENTO_EMPRESAS_CAMBIARON, alCambiarEmpresas);
+    return () => window.removeEventListener(EVENTO_EMPRESAS_CAMBIARON, alCambiarEmpresas);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const empezarNueva = () => {
     setEditandoId(null);
-    setForm(formVacio(catalogos));
+    setForm(formVacio(catalogos, empresas));
   };
 
   const empezarEditar = (cuenta) => {
@@ -69,13 +101,23 @@ export default function CuentasBancariasPanel() {
       numero_cuenta: cuenta.numero_cuenta,
       cci: cuenta.cci || '',
       titular: cuenta.titular,
-      orden: cuenta.orden ?? 0
+      orden: cuenta.orden ?? 0,
+      ids_empresas: (cuenta.empresas || []).map(e => e.id)
     });
   };
+
+  const alternarEmpresa = (id, marcada) => setForm(f => ({
+    ...f,
+    ids_empresas: marcada ? [...f.ids_empresas, id] : f.ids_empresas.filter(x => x !== id)
+  }));
 
   const guardar = async (e) => {
     e.preventDefault();
     if (guardandoRef.current) return;
+    if (form.ids_empresas.length === 0) {
+      toast.error('Elige al menos una empresa emisora para la cuenta');
+      return;
+    }
     guardandoRef.current = true;
     setGuardando(true);
     try {
@@ -114,10 +156,13 @@ export default function CuentasBancariasPanel() {
     }
   };
 
+  const sinEmpresa = cuentas.filter(c => !(c.empresas || []).length).length;
+
   return (
     <div className="space-y-5">
       <p className="text-xs text-carbon-500">
-        Estas cuentas aparecerán en el selector al registrar un pago y en la última página de los PDF de cotización.
+        Cada cuenta pertenece a una o más empresas emisoras: una cotización solo ofrece e imprime en su PDF las cuentas
+        de la empresa con la que se emite. También aparecen en el selector al registrar un pago.
       </p>
 
       <form onSubmit={guardar} className="grid grid-cols-1 sm:grid-cols-2 gap-3 border-b border-carbon-100 pb-4">
@@ -178,6 +223,30 @@ export default function CuentasBancariasPanel() {
             onChange={e => setForm(f => ({ ...f, titular: e.target.value }))} />
         </div>
 
+        <div className="sm:col-span-2">
+          <label className="label">Empresas emisoras *</label>
+          {empresas.length === 0 ? (
+            <p className="text-xs text-amber-700">Primero registra una empresa emisora.</p>
+          ) : (
+            <div className="flex flex-wrap gap-2">
+              {empresas.map(emp => {
+                const marcada = form.ids_empresas.includes(emp.id);
+                return (
+                  <label key={emp.id}
+                    className={`flex items-center gap-2 rounded-lg ring-1 px-3 py-2 cursor-pointer text-sm ${marcada ? 'ring-brand-300 bg-brand-50/40' : 'ring-carbon-200'}`}>
+                    <input type="checkbox" checked={marcada} onChange={e => alternarEmpresa(emp.id, e.target.checked)} />
+                    <span className="font-medium text-carbon-800">{emp.razon_social}</span>
+                    <span className="text-xs text-carbon-500">RUC {emp.ruc}</span>
+                  </label>
+                );
+              })}
+            </div>
+          )}
+          <p className="text-[11px] text-carbon-400 mt-1">
+            La cuenta solo se ofrecerá en las cotizaciones emitidas con las empresas marcadas.
+          </p>
+        </div>
+
         <div className="sm:col-span-2 flex justify-end">
           <button type="submit" className="btn-primary" disabled={guardando}>
             {guardando ? 'Guardando…' : (editandoId ? 'Actualizar cuenta' : 'Agregar cuenta')}
@@ -187,6 +256,12 @@ export default function CuentasBancariasPanel() {
 
       <div>
         <h4 className="text-sm font-semibold text-carbon-700 mb-2">Cuentas registradas</h4>
+        {sinEmpresa > 0 && (
+          <p className="text-xs text-amber-700 bg-amber-50 ring-1 ring-amber-200 rounded-md px-3 py-2 mb-2">
+            {sinEmpresa === 1 ? '1 cuenta no tiene' : `${sinEmpresa} cuentas no tienen`} empresa emisora: no saldrán en
+            ninguna cotización hasta que las edites y marques su empresa.
+          </p>
+        )}
         {cargando ? (
           <div className="text-sm text-carbon-500">Cargando…</div>
         ) : cuentas.length === 0 ? (
@@ -203,6 +278,7 @@ export default function CuentasBancariasPanel() {
                   <ThOrden campo="numero" orden={ordenTabla}>N° de cuenta</ThOrden>
                   <ThOrden campo="cci" orden={ordenTabla}>CCI</ThOrden>
                   <ThOrden campo="titular" orden={ordenTabla}>Titular</ThOrden>
+                  <ThOrden campo="empresas" orden={ordenTabla}>Empresas</ThOrden>
                   <th className="table-th text-right">Acciones</th>
                 </tr>
               </thead>
@@ -216,6 +292,11 @@ export default function CuentasBancariasPanel() {
                     <td className="table-td text-xs font-mono">{c.numero_cuenta}</td>
                     <td className="table-td text-xs font-mono">{c.cci || '—'}</td>
                     <td className="table-td text-xs">{c.titular}</td>
+                    <td className="table-td text-xs">
+                      {(c.empresas || []).length
+                        ? c.empresas.map(e => <div key={e.id}>{e.razon_social}</div>)
+                        : <span className="badge-amber">Sin empresa</span>}
+                    </td>
                     <td className="table-td text-right whitespace-nowrap">
                       <button type="button" onClick={() => empezarEditar(c)}
                         className="btn-ghost text-xs !py-1 !px-2 mr-1">Editar</button>

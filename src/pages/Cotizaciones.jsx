@@ -34,6 +34,7 @@ import { ESTADO_GLOBAL_ANULADO, rangoEsPorFechaAceptacion } from '../utils/estad
 import { MODO_IGV_MAS, modoIgvDeVersion, camposModoIgv, calcularTotalesCotizacion } from '../utils/igvCotizacion.js';
 import { SelectorModoIgv, ResumenTotales } from '../components/cotizaciones/IgvCotizacion.jsx';
 import SelectorEmpresaEmisora, { empresaPredeterminada } from '../components/cotizaciones/SelectorEmpresaEmisora.jsx';
+import { cuentasDeEmpresa, seleccionDeEmpresa } from '../utils/cuentasEmpresa.js';
 
 // La LISTA de estados del filtro no se declara aquí: se pide al backend
 // (/cotizaciones/catalogos), que es quien los escribe. Duplicarla en un literal
@@ -86,9 +87,10 @@ const formInicial = (preset = {}) => ({
   garantia: '',
   // Más IGV / IGV incluido / Sin IGV (ver utils/igvCotizacion.js).
   modo_igv: MODO_IGV_MAS,
-  // Ids de las cuentas bancarias a adjuntar en el PDF. Por defecto se marcan
-  // todas las activas al abrir el modal.
-  cuentas_pdf: [],
+  // Ids de las cuentas bancarias a adjuntar en el PDF, siempre dentro de las
+  // de la empresa emisora. null = todas las de la empresa (por defecto y al
+  // cambiar de empresa). Ver utils/cuentasEmpresa.js.
+  cuentas_pdf: null,
   items: [itemVacio()],
   cuotas: planCuotasInicial(),
   archivos: [],
@@ -188,7 +190,7 @@ export default function Cotizaciones() {
           id_lead: searchParams.get('id_lead') ? Number(searchParams.get('id_lead')) : null,
           id_tipo_servicio: searchParams.get('id_tipo_servicio') || ''
         }),
-        cuentas_pdf: cuentas.map(c => c.id)
+        cuentas_pdf: null
       });
       setOpen(true);
       // limpia los params para que recargar la página no reabra el modal
@@ -221,7 +223,7 @@ export default function Cotizaciones() {
             id_cliente: String(prefill.id_cliente || ''),
             ids_observaciones: prefill.items.map(it => it.id_observacion)
           }),
-          cuentas_pdf: cuentas.map(c => c.id),
+          cuentas_pdf: null,
           // Si el servicio cubre un solo ascensor se preselecciona; con varios se
           // deja vacío para que el admin elija cuál se cotiza.
           ascensores: prefill.ascensores.length === 1
@@ -271,7 +273,7 @@ export default function Cotizaciones() {
           id_tipo_servicio: prefill.id_tipo_servicio ? String(prefill.id_tipo_servicio) : '',
           id_subtipo_servicio: prefill.id_subtipo_servicio ? String(prefill.id_subtipo_servicio) : '',
           moneda: prefill.moneda || 'PEN',
-          cuentas_pdf: cuentas.map(c => c.id),
+          cuentas_pdf: null,
           ascensores: prefill.ascensor
             ? [{ ...ascensorVacio(), id_ascensor: String(prefill.ascensor.id) }]
             : [ascensorVacio()],
@@ -341,6 +343,24 @@ export default function Cotizaciones() {
     setForm(f => ({ ...f, id_empresa_emisora: String(empresaPredeterminada(empresas).id) }));
   }, [open, form.id_empresa_emisora, empresas]);
 
+  // Cuentas bancarias que ofrece el modal: solo las de la empresa emisora
+  // elegida; las de otras empresas no se jalan.
+  const cuentasEmpresa = useMemo(
+    () => cuentasDeEmpresa(cuentas, form.id_empresa_emisora),
+    [cuentas, form.id_empresa_emisora]
+  );
+  const seleccionCuentas = useMemo(
+    () => seleccionDeEmpresa(form.cuentas_pdf, cuentasEmpresa),
+    [form.cuentas_pdf, cuentasEmpresa]
+  );
+  // Marca o desmarca una cuenta conservando el orden de aparición.
+  const alternarCuenta = (idCuenta, marcada) => setForm(f => ({
+    ...f,
+    cuentas_pdf: cuentasEmpresa
+      .filter(c => (c.id === idCuenta ? marcada : seleccionCuentas.includes(c.id)))
+      .map(c => c.id)
+  }));
+
   // Excel del listado con los MISMOS filtros activos (pestaña de tipo, búsqueda,
   // N.º de cotización, estado, cliente, ascensor, rango y "Mostrar anuladas"). Lo genera el backend
   // con el mismo where que la tabla y trae el conjunto completo, sin paginar.
@@ -374,7 +394,7 @@ export default function Cotizaciones() {
 
   const abrirModal = () => {
     setDuplicandoDe(null);
-    setForm({ ...formInicial(), cuentas_pdf: cuentas.map(c => c.id) });
+    setForm(formInicial());
     setOpen(true);
   };
 
@@ -399,9 +419,9 @@ export default function Cotizaciones() {
       observaciones: v.observaciones || '',
       garantia: v.garantia || '',
       modo_igv: modoIgvDeVersion(v),
-      // Si la original tenía selección de cuentas la copiamos; si era legacy
-      // (null) marcamos todas las activas, igual que una cotización nueva.
-      cuentas_pdf: Array.isArray(v.cuentas_pdf) ? v.cuentas_pdf : cuentas.map(c => c.id),
+      // Se copia la selección de cuentas de la original (null = todas las de
+      // su empresa); siempre se acota a las cuentas de la empresa emisora.
+      cuentas_pdf: Array.isArray(v.cuentas_pdf) ? v.cuentas_pdf : null,
       // La copia arranca sin adjuntos.
       archivos: [],
       ascensores: (cot.ascensores || []).length
@@ -628,7 +648,7 @@ export default function Cotizaciones() {
         observaciones: form.observaciones || null,
         garantia: form.garantia || null,
         ...camposModoIgv(form.modo_igv),
-        cuentas_pdf: form.cuentas_pdf,
+        cuentas_pdf: seleccionCuentas,
         items: itemsParaPayload(form.items),
         tiene_cuotas: payloadCuotas.tiene_cuotas,
         plan_cuotas: payloadCuotas.plan_cuotas,
@@ -887,7 +907,7 @@ export default function Cotizaciones() {
           <SelectorEmpresaEmisora
             empresas={empresas}
             value={form.id_empresa_emisora}
-            onChange={id => setForm(f => ({ ...f, id_empresa_emisora: id }))}
+            onChange={id => setForm(f => ({ ...f, id_empresa_emisora: id, cuentas_pdf: null }))}
           />
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
@@ -1052,8 +1072,8 @@ export default function Cotizaciones() {
           {cuentas.length > 0 && (
             <div>
               {/* Sección colapsable: por defecto van marcadas todas las cuentas
-                  activas, así que en el caso normal no hay nada que tocar aquí
-                  y la lista solo alarga el formulario. */}
+                  de la empresa emisora, así que en el caso normal no hay nada
+                  que tocar aquí y la lista solo alarga el formulario. */}
               <button
                 type="button"
                 onClick={() => setCuentasAbiertas(a => !a)}
@@ -1062,26 +1082,21 @@ export default function Cotizaciones() {
               >
                 <span className="label !mb-0">Cuentas bancarias en el PDF</span>
                 <span className="flex items-center gap-1.5 text-xs text-slate-500">
-                  {form.cuentas_pdf.length} de {cuentas.length} seleccionadas
+                  {seleccionCuentas.length} de {cuentasEmpresa.length} seleccionadas
                   <span className={`transition-transform ${cuentasAbiertas ? 'rotate-90' : ''}`}>›</span>
                 </span>
               </button>
 
               {cuentasAbiertas && (
                 <>
-                  <p className="text-[11px] text-slate-500 mt-1 mb-2">Se imprimirán en el PDF solo las cuentas marcadas. Se gestionan en Configuración › Cuentas bancarias.</p>
+                  <p className="text-[11px] text-slate-500 mt-1 mb-2">Solo se ofrecen las cuentas de la empresa emisora elegida y se imprimirán en el PDF las marcadas. Se gestionan en Configuración › Empresas y cuentas.</p>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    {cuentas.map(c => {
-                      const marcada = form.cuentas_pdf.includes(c.id);
+                    {cuentasEmpresa.map(c => {
+                      const marcada = seleccionCuentas.includes(c.id);
                       return (
                         <label key={c.id} className={`flex items-start gap-2 rounded-lg ring-1 p-2.5 cursor-pointer text-sm ${marcada ? 'ring-brand-300 bg-brand-50/40' : 'ring-slate-200'}`}>
                           <input type="checkbox" className="mt-0.5" checked={marcada}
-                            onChange={e => setForm(f => ({
-                              ...f,
-                              cuentas_pdf: e.target.checked
-                                ? [...f.cuentas_pdf, c.id]
-                                : f.cuentas_pdf.filter(id => id !== c.id)
-                            }))} />
+                            onChange={e => alternarCuenta(c.id, e.target.checked)} />
                           <div className="min-w-0">
                             <div className="font-medium text-slate-800">{c.banco} <span className="text-xs text-slate-500">({c.moneda})</span></div>
                             <div className="text-xs text-slate-500 truncate">{c.tipo_cuenta} · {c.numero_cuenta}</div>
@@ -1096,7 +1111,9 @@ export default function Cotizaciones() {
 
               {/* El aviso se ve también con la sección colapsada: es la única
                   pista de que el PDF saldrá sin datos para pago. */}
-              {form.cuentas_pdf.length === 0 && (
+              {cuentasEmpresa.length === 0 ? (
+                <p className="text-[11px] text-amber-600 mt-1">La empresa emisora no tiene cuentas vinculadas: el PDF no incluirá la sección de datos para pago. Vincúlalas en Configuración › Empresas y cuentas.</p>
+              ) : seleccionCuentas.length === 0 && (
                 <p className="text-[11px] text-amber-600 mt-1">Ninguna cuenta seleccionada: el PDF no incluirá la sección de datos para pago.</p>
               )}
             </div>

@@ -53,8 +53,11 @@ const GRUPOS_FACTURACION = [
   {
     value: 'por_facturar',
     titulo: 'Por facturar',
-    ayuda: 'Importe que falta facturar: el total de los servicios sin comprobante; en los facturados por cuotas, las cuotas que aún no tienen factura (lo mismo que lista «Cuotas por facturar»); y en los facturados en general por una parte, la diferencia hasta el total. Un servicio facturado en parte cuenta aquí solo por su saldo. No cuenta los marcados «Sin factura» ni los gratuitos.',
+    ayuda: 'Clientes distintos con algo por facturar y sus servicios. Importe que falta facturar: el total de los servicios sin comprobante; en los facturados por cuotas, las cuotas que aún no tienen factura (lo mismo que lista «Cuotas por facturar»); y en los facturados en general por una parte, la diferencia hasta el total. Un servicio facturado en parte cuenta aquí solo por su saldo. No cuenta los marcados «Sin factura» ni los gratuitos.',
     nota: (parciales) => `Incluye ${parciales} facturado(s) en parte: aquí solo su saldo por facturar.`,
+    // La tarjeta destaca a cuántos CLIENTES hay que facturar; los servicios
+    // quedan al lado, como cifra secundaria.
+    porCliente: true,
     tono: 'amber',
     btnOn: 'bg-amber-100 text-amber-900 ring-amber-300',
     btnOff: 'bg-white text-amber-700 ring-amber-200 hover:bg-amber-50',
@@ -564,18 +567,26 @@ export default function Contabilidad() {
 
       {vistaModo === 'servicios' && resumen && (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4 mb-4">
-          {GRUPOS_FACTURACION.map(g => (
-            <CardMetrica
-              key={g.value}
-              titulo={g.titulo}
-              ayuda={g.ayuda}
-              cantidad={resumen[g.value]?.cantidad}
-              montos={resumen[g.value]?.montos}
-              unidad="servicio(s)"
-              tono={g.tono}
-              nota={resumen.parciales > 0 && resumen[g.value]?.cantidad > 0 ? g.nota(resumen.parciales) : undefined}
-            />
-          ))}
+          {GRUPOS_FACTURACION.map(g => {
+            const rg = resumen[g.value];
+            // Con `porCliente`, la cifra grande son los clientes distintos y los
+            // servicios van al lado. Si el backend aún no manda `clientes`
+            // (versión anterior), se queda como antes: solo servicios.
+            const conClientes = g.porCliente && rg?.clientes != null;
+            return (
+              <CardMetrica
+                key={g.value}
+                titulo={g.titulo}
+                ayuda={g.ayuda}
+                cantidad={conClientes ? rg.clientes : rg?.cantidad}
+                unidad={conClientes ? 'cliente(s)' : 'servicio(s)'}
+                secundaria={conClientes ? { cantidad: rg.cantidad, unidad: 'servicio(s)' } : undefined}
+                montos={rg?.montos}
+                tono={g.tono}
+                nota={resumen.parciales > 0 && rg?.cantidad > 0 ? g.nota(resumen.parciales) : undefined}
+              />
+            );
+          })}
         </div>
       )}
 

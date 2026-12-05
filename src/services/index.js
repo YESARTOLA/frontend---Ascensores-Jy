@@ -80,7 +80,10 @@ export const ascensoresService = {
 
 export const tecnicosService = {
   ...crud('/tecnicos'),
-  paginate: (params) => api.get('/tecnicos', { params }).then(r => r.data)
+  paginate: (params) => api.get('/tecnicos', { params }).then(r => r.data),
+  // Eliminación lógica (solo Super Admin), en cadena con su usuario vinculado.
+  impactoEliminacion: (id) => api.get(`/tecnicos/${id}/impacto-eliminacion`).then(r => r.data?.data ?? r.data),
+  remove: (id) => api.delete(`/tecnicos/${id}`).then(r => r.data)
 };
 
 export const tiposAscensorService = {
@@ -415,6 +418,9 @@ export const usuariosService = {
   create: (d) => api.post('/usuarios', d).then(r => r.data?.data ?? r.data),
   update: (id, d) => api.put(`/usuarios/${id}`, d).then(r => r.data?.data ?? r.data),
   setEstado: (id, estado) => api.patch(`/usuarios/${id}/estado`, { estado }).then(r => r.data),
+  // Eliminación lógica (solo Super Admin): el usuario deja de entrar y de verse;
+  // sus registros se conservan.
+  remove: (id) => api.delete(`/usuarios/${id}`).then(r => r.data),
   roles: () => api.get('/usuarios/roles').then(r => r.data?.data ?? r.data),
   permisos: () => api.get('/usuarios/permisos').then(r => r.data?.data ?? r.data)
 };
@@ -483,7 +489,13 @@ export const cotizacionesService = {
   remove: (id) => api.delete(`/cotizaciones/${id}`).then(r => r.data),
   pdf: (id, v) => api.get(`/cotizaciones/${id}/versiones/${v}/pdf`).then(r => r.data?.data ?? r.data),
   attachArchivo: (id, id_archivo) => api.post(`/cotizaciones/${id}/archivos`, { id_archivo }).then(r => r.data?.data ?? r.data),
-  removeArchivo: (id, idAdjunto) => api.delete(`/cotizaciones/${id}/archivos/${idAdjunto}`).then(r => r.data)
+  removeArchivo: (id, idAdjunto) => api.delete(`/cotizaciones/${id}/archivos/${idAdjunto}`).then(r => r.data),
+  // Documentación por cuota (Proyectos). Ambas devuelven la lista vigente de
+  // documentos de la cotización.
+  adjuntarDocumentoCuota: (id, numero, tipo, id_archivo) =>
+    api.put(`/cotizaciones/${id}/cuotas/${numero}/documentos/${tipo}`, { id_archivo }).then(r => r.data?.data ?? r.data),
+  quitarDocumentoCuota: (id, numero, tipo) =>
+    api.delete(`/cotizaciones/${id}/cuotas/${numero}/documentos/${tipo}`).then(r => r.data?.data ?? r.data)
 };
 
 export const configuracionService = {

@@ -53,8 +53,12 @@ export default function Ascensores() {
     [tiposEdificio]
   );
   const toast = useToast();
-  const { esSuperAdmin, esAdmin, esCoordinador } = useAuth();
+  const { esSuperAdmin, esAdmin, esCoordinador, esContabilidad } = useAuth();
   const puedeEditar = esSuperAdmin || esAdmin || esCoordinador;
+  // El Coordinador edita los ascensores existentes, pero no da de alta nuevos
+  // ni exporta el listado (Excel/PDF). Mismo criterio en ascensoresRoutes.
+  const puedeCrear = esSuperAdmin || esAdmin;
+  const puedeExportar = esSuperAdmin || esAdmin || esContabilidad;
   const puedeInactivar = esSuperAdmin || esAdmin;
 
   const { data, loading, total, page, pageSize, totalPages, setPage, setPageSize, recargar, orden } =
@@ -171,13 +175,17 @@ export default function Ascensores() {
         <>
           <input className="input max-w-xs" placeholder="Buscar código, marca, ubicación…" value={filtros.q} onChange={e => setF('q', e.target.value)} />
           {/* Exporta lo que hay en pantalla: mismos filtros, sin límite de página. */}
-          <button onClick={() => exportar('excel')} disabled={!!exportando} className="btn-ghost">
-            {exportando === 'excel' ? 'Generando…' : 'Excel'}
-          </button>
-          <button onClick={() => exportar('pdf')} disabled={!!exportando} className="btn-ghost">
-            {exportando === 'pdf' ? 'Generando…' : 'PDF'}
-          </button>
-          {puedeEditar && <button onClick={abrirNuevo} className="btn-primary">+ Nuevo ascensor</button>}
+          {puedeExportar && (
+            <>
+              <button onClick={() => exportar('excel')} disabled={!!exportando} className="btn-ghost">
+                {exportando === 'excel' ? 'Generando…' : 'Excel'}
+              </button>
+              <button onClick={() => exportar('pdf')} disabled={!!exportando} className="btn-ghost">
+                {exportando === 'pdf' ? 'Generando…' : 'PDF'}
+              </button>
+            </>
+          )}
+          {puedeCrear && <button onClick={abrirNuevo} className="btn-primary">+ Nuevo ascensor</button>}
         </>
       } />
 
@@ -228,7 +236,7 @@ export default function Ascensores() {
 
       <div className="card">
         {loading ? <Loader /> : data.length === 0 ? (
-          <EmptyState title="Sin ascensores" action={puedeEditar && <button onClick={abrirNuevo} className="btn-primary">Crear ascensor</button>} />
+          <EmptyState title="Sin ascensores" action={puedeCrear && <button onClick={abrirNuevo} className="btn-primary">Crear ascensor</button>} />
         ) : (
           <>
             <div className="hidden md:block overflow-x-auto scroll-thin">

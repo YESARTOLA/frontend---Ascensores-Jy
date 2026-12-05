@@ -3,6 +3,8 @@ import { usuariosService, tecnicosService } from '../services';
 import PageHeader from '../components/common/PageHeader.jsx';
 import Loader from '../components/common/Loader.jsx';
 import Modal from '../components/common/Modal.jsx';
+import ConfirmarEliminacion from '../components/common/ConfirmarEliminacion.jsx';
+import { useAuth } from '../features/auth/AuthContext.jsx';
 import Pagination, { usePaginatedList } from '../components/common/Pagination.jsx';
 import ThOrden from '../components/common/ThOrden.jsx';
 import { useToast } from '../components/common/Toast.jsx';
@@ -31,7 +33,13 @@ export default function Usuarios() {
   const [editId, setEditId] = useState(null);
   const [credenciales, setCredenciales] = useState(null); // { correo, contrasena } tras crear nuevo usuario
   const [q, setQ] = usePersistentState('usuarios:q', '');
+  // Usuario cuya eliminación se está confirmando (null = modal cerrado).
+  const [aEliminar, setAEliminar] = useState(null);
   const toast = useToast();
+  // Eliminar es solo del Super Admin, y nunca sobre su propio usuario (el
+  // backend lo valida igual: DELETE /usuarios/:id).
+  const { user, esSuperAdmin } = useAuth();
+  const puedeEliminar = (u) => esSuperAdmin && u.id !== user?.id;
 
   const { data, loading, total, page, pageSize, totalPages, setPage, setPageSize, recargar, orden } =
     usePaginatedList(usuariosService.paginate, { q }, { initialPageSize: 25, persistKey: 'usuarios' });
@@ -77,14 +85,25 @@ export default function Usuarios() {
     });
   };
 
-  // Los usuarios se cargan/paginan vía usePaginatedList; roles y técnicos son
-  // catálogos para los selects del formulario y se traen una sola vez.
+  // Los usuarios se cargan/paginan vía usePaginatedList. Los roles son un
+  // catálogo fijo y se traen una sola vez; los técnicos, cada vez que se abre el
+  // formulario, porque la cuenta vinculada a cada uno (`usuario`) cambia al
+  // guardar otro usuario.
   useEffect(() => {
-    Promise.all([usuariosService.roles(), tecnicosService.list()])
-      .then(([r, t]) => { setRoles(r); setTecnicos(t); })
-      .catch(() => {});
+    usuariosService.roles().then(setRoles).catch(() => {});
   }, []);
+  useEffect(() => {
+    if (open) tecnicosService.list().then(setTecnicos).catch(() => {});
+  }, [open]);
   const cargar = recargar;
+
+  // Técnicos que se pueden vincular: los que aún no tienen cuenta y, al editar,
+  // el que ya tiene este usuario. El backend lo valida igual al guardar. Un
+  // usuario eliminado no cuenta como vínculo (el backend ya lo descarta).
+  const tecnicosVinculables = useMemo(
+    () => tecnicos.filter(t => !t.usuario || t.usuario.id === editId),
+    [tecnicos, editId]
+  );
 
   const abrirEdit = (u) => {
     setForm({
@@ -120,6 +139,17 @@ export default function Usuarios() {
       cargar();
       if (credencialesCreadas) setCredenciales(credencialesCreadas);
     } catch (err) { toast.error(err.response?.data?.error || 'Error'); }
+  };
+
+  const eliminar = async () => {
+    try {
+      await usuariosService.remove(aEliminar.id);
+      toast.success(`Usuario ${aEliminar.nombres} eliminado`);
+      setAEliminar(null);
+      cargar();
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'No se pudo eliminar el usuario');
+    }
   };
 
   return (
@@ -165,7 +195,12 @@ export default function Usuarios() {
                       <td className="table-td text-xs">{u.tecnico?.nombre || '—'}</td>
                       <td className="table-td text-xs">{formatFecha(u.ultimo_login) || '—'}</td>
                       <td className="table-td"><span className={u.estado === 1 ? 'badge-green' : 'badge-gray'}>{u.estado === 1 ? 'Activo' : 'Inactivo'}</span></td>
-                      <td className="table-td text-right"><button onClick={() => abrirEdit(u)} className="text-xs text-brand-700">Editar</button></td>
+                      <td className="table-td text-right whitespace-nowrap">
+                        <button onClick={() => abrirEdit(u)} className="text-xs text-brand-700">Editar</button>
+                        {puedeEliminar(u) && (
+                          <button onClick={() => setAEliminar(u)} className="ml-3 text-xs text-rose-600 hover:text-rose-700">Eliminar</button>
+                        )}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -185,7 +220,16 @@ export default function Usuarios() {
           <div><label className="label">{editId ? 'Nueva contraseña (opcional)' : 'Contraseña *'}</label><input type="password" className="input" required={!editId} value={form.contrasena} onChange={e => setForm(f => ({ ...f, contrasena: e.target.value }))} /></div>
           <div><label className="label">Rol *</label><select className="select" required value={form.id_rol} onChange={e => cambiarRol(e.target.value)}><option value="">—</option>{roles.map(r => <option key={r.id} value={r.id}>{r.nombre}</option>)}</select></div>
           {esRolTecnico && (
-            <div><label className="label">Técnico vinculado</label><select className="select" value={form.id_tecnico} onChange={e => setForm(f => ({ ...f, id_tecnico: e.target.value }))}><option value="">—</option>{tecnicos.map(t => <option key={t.id} value={t.id}>{t.nombre}</option>)}</select></div>
+            <div>
+              <label className="label">Técnico vinculado</label>
+              <select className="select" value={form.id_tecnico} onChange={e => setForm(f => ({ ...f, id_tecnico: e.target.value }))}>
+                <option value="">—</option>
+                {tecnicosVinculables.map(t => <option key={t.id} value={t.id}>{t.nombre}</option>)}
+              </select>
+              {tecnicos.length > 0 && tecnicosVinculables.length === 0 && (
+                <p className="text-xs text-slate-500 mt-1">Todos los técnicos ya tienen un usuario vinculado.</p>
+              )}
+            </div>
           )}
           {esRolConAlcance && (
             <div className="sm:col-span-2">
@@ -234,6 +278,27 @@ export default function Usuarios() {
           /></div>
         </form>
       </Modal>
+
+      <ConfirmarEliminacion
+        open={aEliminar !== null}
+        onClose={() => setAEliminar(null)}
+        titulo="Eliminar usuario"
+        textoBoton="Eliminar usuario"
+        descripcion={aEliminar && (
+          <div className="space-y-2">
+            <p>
+              Se eliminará a <strong>{aEliminar.nombres}</strong> ({aEliminar.correo}).
+            </p>
+            <ul className="list-disc pl-5 space-y-1">
+              <li>Ya no podrá ingresar al sistema; si tiene una sesión abierta, se cerrará.</li>
+              <li>Dejará de aparecer en esta lista y en los selectores de personas.</li>
+              <li>Sus registros, reportes, historial y auditoría se conservan con su nombre.</li>
+            </ul>
+            <p>No se puede deshacer desde la aplicación.</p>
+          </div>
+        )}
+        onConfirmar={eliminar}
+      />
 
       <Modal
         open={credenciales !== null}

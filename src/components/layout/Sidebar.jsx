@@ -204,7 +204,7 @@ function Nav({ onClose, visibleFor, rol, accesoServicios, accesoProyectos }) {
       {visibleFor('super_admin', 'admin', 'coordinador') && accesoServicios && (
         <Link to="/atenciones-rapidas" icon={ICONS.doc} label="Atención rápida" onClose={onClose} />
       )}
-      {visibleFor('super_admin', 'admin') && (
+      {visibleFor('super_admin', 'admin', 'coordinador') && (
         <Link to="/leads" icon={ICONS.briefcase} label="Leads" onClose={onClose} />
       )}
 

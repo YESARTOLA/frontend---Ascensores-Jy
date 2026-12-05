@@ -31,27 +31,45 @@ const inicialConvertir = { id_cliente: '', id_ascensor: '', id_tipo_servicio: ''
 // (`table-th`) y estas utilidades lo devuelven al de esta tabla pequeña.
 const TH_COMPACTA = 'py-1 pl-0 text-xs font-medium normal-case tracking-normal text-slate-500 bg-transparent backdrop-blur-none border-b-0';
 
-// Cambios de una edición del lead (antes → después), ordenables por columna.
+// Datos de un evento del historial del lead, ordenables por columna. Un cambio
+// (edición, estado) se muestra antes → después; un alta o una baja (lead
+// registrado, documento agregado o eliminado) solo lleva el valor.
 function CambiosEdicion({ ev }) {
+  const anterior = ev.anterior || {};
+  const nuevo = ev.nuevo || {};
+  const soloValor = Object.keys(anterior).length === 0 || Object.keys(nuevo).length === 0;
   const cambios = useMemo(
-    () => [...new Set([...Object.keys(ev.anterior), ...Object.keys(ev.nuevo)])]
-      .map(campo => ({ campo, antes: ev.anterior[campo], despues: ev.nuevo[campo] })),
+    () => [...new Set([...Object.keys(anterior), ...Object.keys(nuevo)])]
+      .map(campo => ({ campo, antes: anterior[campo], despues: nuevo[campo], valor: nuevo[campo] ?? anterior[campo] })),
     [ev]
   );
   const { filas, orden } = useOrdenLocal(cambios);
+  if (cambios.length === 0) return null;
   return (
     <table className="w-full text-xs">
       <thead><tr className="text-left text-slate-500">
-        <ThOrden campo="campo" orden={orden} className={`${TH_COMPACTA} pr-2`}>Campo</ThOrden>
-        <ThOrden campo="antes" orden={orden} className={`${TH_COMPACTA} pr-2`}>Antes</ThOrden>
-        <ThOrden campo="despues" orden={orden} className={`${TH_COMPACTA} pr-0`}>Después</ThOrden>
+        <ThOrden campo="campo" orden={orden} className={`${TH_COMPACTA} pr-2`}>{soloValor ? 'Dato' : 'Campo'}</ThOrden>
+        {soloValor ? (
+          <ThOrden campo="valor" orden={orden} className={`${TH_COMPACTA} pr-0`}>Valor</ThOrden>
+        ) : (
+          <>
+            <ThOrden campo="antes" orden={orden} className={`${TH_COMPACTA} pr-2`}>Antes</ThOrden>
+            <ThOrden campo="despues" orden={orden} className={`${TH_COMPACTA} pr-0`}>Después</ThOrden>
+          </>
+        )}
       </tr></thead>
       <tbody className="divide-y divide-slate-100">
         {filas.map(c => (
           <tr key={c.campo}>
             <td className="py-1 pr-2 text-slate-600">{c.campo}</td>
-            <td className="py-1 pr-2 text-rose-700">{c.antes ?? '—'}</td>
-            <td className="py-1 text-emerald-700">{c.despues ?? '—'}</td>
+            {soloValor ? (
+              <td className="py-1 text-slate-800">{c.valor ?? '—'}</td>
+            ) : (
+              <>
+                <td className="py-1 pr-2 text-rose-700">{c.antes ?? '—'}</td>
+                <td className="py-1 text-emerald-700">{c.despues ?? '—'}</td>
+              </>
+            )}
           </tr>
         ))}
       </tbody>
@@ -71,8 +89,9 @@ export default function Leads() {
   // Vendedoras que ya figuran en algún lead: pueblan el filtro de la lista.
   const [vendedores, setVendedores] = useState([]);
   const [tecnicos, setTecnicos] = useState([]);
-  // Filtros de la lista (server-side): buscador libre + vendedor + ubicación.
-  const [filtros, setFiltros] = usePersistentState('leads:filtros', { q: '', id_vendedor: '', provincia: '', codigo_ubigeo: '', buen_pagador: '', id_padre: '' });
+  // Filtros de la lista (server-side): buscador libre + vendedor + ubicación +
+  // referencia de pago + estado del lead.
+  const [filtros, setFiltros] = usePersistentState('leads:filtros', { q: '', id_vendedor: '', provincia: '', codigo_ubigeo: '', buen_pagador: '', estado_lead: '', id_padre: '' });
   const [open, setOpen] = useState(false);
   const [openConv, setOpenConv] = useState(null);
   const [openDescartar, setOpenDescartar] = useState(null);
@@ -121,9 +140,13 @@ export default function Leads() {
   // anteriores + la Vendedora sobre SUS leads (el backend acota el alcance).
   const puedeCambiarEstado = puedeGestionar || esVendedora;
   // Alta de leads: la Central de ventas es el punto de captura (con el
-  // superadministrador) y la Vendedora registra los prospectos que consigue
-  // ella misma, que nacen asignados a su usuario (lo impone el backend).
-  const puedeAltaLead = esSuperAdmin || esCentralVentas || esVendedora;
+  // superadministrador, el Administrador y el Coordinador) y la Vendedora
+  // registra los prospectos que consigue ella misma, que nacen asignados a su
+  // usuario (lo impone el backend). Espejo de ROLES_ALTA_LEAD en utils/accesoLeads.js.
+  const puedeAltaLead = esSuperAdmin || esAdmin || esCoordinador || esCentralVentas || esVendedora;
+  // Historial (auditoría) del lead: los roles con visión de toda la cartera.
+  // Espejo de ROLES_HISTORIAL_LEAD en utils/accesoLeads.js.
+  const puedeVerHistorial = esSuperAdmin || esAdmin || esCoordinador || esCentralVentas;
   // Edición de datos: los anteriores + la Vendedora sobre SUS leads (la lista
   // que recibe ya viene acotada por el backend a los suyos).
   const puedeEditar = puedeGestionar || esVendedora;
@@ -194,7 +217,8 @@ export default function Leads() {
     } catch (err) { toast.error(err.response?.data?.error || 'Error'); }
   };
 
-  // Trazabilidad de ediciones (solo super_admin).
+  // Auditoría del lead: alta, ediciones, estados, cotizaciones, documentos y
+  // conversión, con usuario, fecha y hora (backend: utils/auditoriaLead.js).
   const abrirHistorial = async (l) => {
     setOpenHist(l); setHistorial(null);
     try { setHistorial(await leadsService.historial(l.id)); }
@@ -399,7 +423,7 @@ export default function Leads() {
   };
 
   // Excel del listado con los MISMOS filtros activos (pestaña, búsqueda,
-  // vendedora, ubicación y referencia de pago). Lo genera el backend con el
+  // vendedora, ubicación, referencia de pago y estado). Lo genera el backend con el
   // mismo where y alcance que la tabla y trae el conjunto completo, sin paginar.
   const exportarExcel = async () => {
     if (exportando) return;
@@ -481,7 +505,7 @@ export default function Leads() {
             <option value="">Todas las provincias</option>
             {provinciasFiltro.map(p => <option key={p} value={p}>{p}</option>)}
           </select>
-          <select className="select lg:col-span-2" value={filtros.codigo_ubigeo} disabled={!filtros.provincia}
+          <select className="select" value={filtros.codigo_ubigeo} disabled={!filtros.provincia}
             onChange={e => setFiltros(f => ({ ...f, codigo_ubigeo: e.target.value }))}>
             <option value="">{filtros.provincia ? 'Todos los distritos' : 'Elige una provincia primero'}</option>
             {distritosFiltro.map(d => <option key={d.codigo} value={d.codigo}>{d.distrito}</option>)}
@@ -491,8 +515,13 @@ export default function Leads() {
             <option value="">Toda referencia de pago</option>
             {ESTADOS_BUEN_PAGADOR.map(v => <option key={v} value={v}>{v}</option>)}
           </select>
+          <select className="select" value={filtros.estado_lead}
+            onChange={e => setFiltros(f => ({ ...f, estado_lead: e.target.value }))}>
+            <option value="">Todos los estados</option>
+            {ESTADOS_LEAD.map(s => <option key={s} value={s}>{s}</option>)}
+          </select>
           <button type="button" className="btn-secondary"
-            onClick={() => setFiltros(f => ({ q: '', id_vendedor: '', provincia: '', codigo_ubigeo: '', buen_pagador: '', id_padre: f.id_padre }))}>
+            onClick={() => setFiltros(f => ({ q: '', id_vendedor: '', provincia: '', codigo_ubigeo: '', buen_pagador: '', estado_lead: '', id_padre: f.id_padre }))}>
             Limpiar filtros
           </button>
         </div>
@@ -568,8 +597,9 @@ export default function Leads() {
                             {l.ediciones}/{l.ediciones_max} ediciones
                           </span>
                         ))}
-                        {esSuperAdmin && (
-                          <button onClick={() => abrirHistorial(l)} className="text-violet-700 hover:underline">Historial</button>
+                        {puedeVerHistorial && (
+                          <button onClick={() => abrirHistorial(l)} className="text-violet-700 hover:underline"
+                            title="Quién registró, editó, cambió de estado, cotizó o convirtió este lead, y cuándo">Historial</button>
                         )}
                         {puedeCotizar && l.estado_lead !== ESTADO_LEAD_INGRESADO && l.estado_lead !== ESTADO_LEAD_DESCARTADO && l.id_cliente && (
                           <button
@@ -642,18 +672,25 @@ export default function Leads() {
         )}
       </Modal>
 
-      <Modal open={!!openHist} onClose={() => setOpenHist(null)} title={`Historial de ediciones: ${openHist?.nombre_contacto}`} size="lg"
+      <Modal open={!!openHist} onClose={() => setOpenHist(null)} title={`Historial del lead: ${openHist?.nombre_contacto}`} size="lg"
         footer={<button className="btn-secondary" onClick={() => setOpenHist(null)}>Cerrar</button>}>
         {historial === null ? <Loader /> : historial.length === 0 ? (
-          <EmptyState title="Sin ediciones registradas" />
+          <EmptyState title="Sin movimientos registrados" />
         ) : (
           <div className="space-y-4">
             {historial.map(ev => (
               <div key={ev.id} className="border border-slate-200 rounded-lg p-3">
-                <div className="flex items-center justify-between text-xs text-slate-500 mb-2">
-                  <span className="font-medium text-slate-700">{ev.usuario || '—'}</span>
-                  <span>{formatFechaHora(ev.fecha)}</span>
+                <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1 mb-2">
+                  <div className="min-w-0">
+                    <div className="text-sm font-medium text-slate-800">{ev.titulo}</div>
+                    <div className="text-xs text-slate-500">
+                      {ev.usuario || 'Usuario no registrado'}
+                      {ev.rol && <span className="badge-violet ml-2">{ev.rol}</span>}
+                    </div>
+                  </div>
+                  <span className="text-xs text-slate-500 whitespace-nowrap">{formatFechaHora(ev.fecha)}</span>
                 </div>
+                {ev.detalle && <p className="text-xs text-slate-500 italic mb-2">{ev.detalle}</p>}
                 <CambiosEdicion ev={ev} />
               </div>
             ))}

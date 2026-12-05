@@ -24,6 +24,8 @@ import {
 } from '../utils/estadoCotizacion.js';
 import CuotasEditor, { planCuotasDesdeServidor, planParaPayload } from '../components/cotizaciones/CuotasEditor.jsx';
 import CotizacionSinFinanzas from '../components/cotizaciones/CotizacionSinFinanzas.jsx';
+import DocumentosCuotas from '../components/cotizaciones/DocumentosCuotas.jsx';
+import { admiteDocumentosCuota } from '../utils/documentosCuotaCotizacion.js';
 import ItemsCotizacionEditor, {
   itemDesdeServidor, itemsParaPayload, calcImporte, descuentoParaPayload, textoDescuento, DESCUENTO_MONTO
 } from '../components/cotizaciones/ItemsCotizacionEditor.jsx';
@@ -32,6 +34,7 @@ import { useOrdenLocal } from '../hooks/useOrdenTabla.js';
 import { MODO_IGV_MAS, modoIgvDeVersion, camposModoIgv, calcularTotalesCotizacion } from '../utils/igvCotizacion.js';
 import { SelectorModoIgv, ResumenTotales } from '../components/cotizaciones/IgvCotizacion.jsx';
 import SelectorEmpresaEmisora, { empresaPredeterminada } from '../components/cotizaciones/SelectorEmpresaEmisora.jsx';
+import { cuentasDeEmpresa, seleccionDeEmpresa } from '../utils/cuentasEmpresa.js';
 import { URGENCIA_INICIAL, opcionesUrgencia } from '../utils/urgenciaAtencion.js';
 
 // Etiqueta legible de cada acción auditada que puede aparecer en la línea de
@@ -44,35 +47,37 @@ const ACCION_LABEL = {
   RE_APPROVE: 'Re-aprobó la cotización',
   REJECT: 'Rechazó la versión',
   REOPEN: 'Reabrió la cotización',
-  DELETE: 'Eliminó la cotización'
+  DELETE: 'Eliminó la cotización',
+  CUOTA_DOC_CREATE: 'Adjuntó un documento de cuota',
+  CUOTA_DOC_REPLACE: 'Reemplazó un documento de cuota',
+  CUOTA_DOC_DELETE: 'Quitó un documento de cuota'
 };
 
-// Resuelve la selección de cuentas a precargar en un form a partir de la
-// versión: si tiene selección explícita (array) se respeta; si es legacy
-// (null/no-array) se marcan todas las cuentas activas, como hace la creación.
-function cuentasPreseleccionadas(version, cuentas) {
-  return Array.isArray(version?.cuentas_pdf)
-    ? version.cuentas_pdf
-    : cuentas.map(c => c.id);
-}
-
 // Selector de cuentas bancarias (checkboxes) compartido por el form de edición
-// y el modal de aprobación. `seleccion` = array de ids; `onToggle(id, marcada)`.
-function SelectorCuentas({ cuentas, seleccion, onToggle }) {
-  if (!cuentas.length) return null;
+// y el modal de aprobación. Solo ofrece las cuentas de la empresa emisora
+// (`cuentas`, ya filtradas: utils/cuentasEmpresa.js); `seleccion` es la
+// guardada (null = todas las de la empresa) y `onChange` recibe la nueva, en
+// el orden de aparición. `hayCuentas`: el usuario ve alguna cuenta (si no,
+// no se muestra nada).
+function SelectorCuentas({ cuentas, seleccion, onChange, hayCuentas }) {
+  if (!hayCuentas) return null;
+  const marcadas = seleccionDeEmpresa(seleccion, cuentas);
+  const alternar = (idCuenta, marcada) => onChange(cuentas
+    .filter(c => (c.id === idCuenta ? marcada : marcadas.includes(c.id)))
+    .map(c => c.id));
   return (
     <div>
       <label className="label">Cuentas bancarias en el PDF</label>
       <p className="text-[11px] text-carbon-500 mb-2">
-        Se imprimirán en el PDF solo las cuentas marcadas. Se gestionan en Configuración › Cuentas bancarias.
+        Solo se ofrecen las cuentas de la empresa emisora y se imprimirán en el PDF las marcadas. Se gestionan en Configuración › Empresas y cuentas.
       </p>
       <div className="space-y-1.5">
         {cuentas.map(c => {
-          const marcada = seleccion.includes(c.id);
+          const marcada = marcadas.includes(c.id);
           return (
             <label key={c.id} className="flex items-center gap-2 cursor-pointer">
               <input type="checkbox" checked={marcada}
-                onChange={e => onToggle(c.id, e.target.checked)} />
+                onChange={e => alternar(c.id, e.target.checked)} />
               <span className="text-sm">
                 <span className="font-medium text-carbon-800">{c.banco}</span>{' '}
                 <span className="text-xs text-carbon-500">({c.moneda})</span>
@@ -82,7 +87,12 @@ function SelectorCuentas({ cuentas, seleccion, onToggle }) {
           );
         })}
       </div>
-      {seleccion.length === 0 && (
+      {cuentas.length === 0 ? (
+        <p className="text-[11px] text-amber-600 mt-1">
+          La empresa emisora no tiene cuentas vinculadas: el PDF no incluirá la sección de datos para pago.
+          Vincúlalas en Configuración › Empresas y cuentas.
+        </p>
+      ) : marcadas.length === 0 && (
         <p className="text-[11px] text-amber-600 mt-1">
           Ninguna cuenta seleccionada: el PDF no incluirá la sección de datos para pago.
         </p>
@@ -100,7 +110,7 @@ export default function CotizacionDetalle() {
   const [loading, setLoading] = useState(true);
   const [igvTasa, setIgvTasa] = useState(0.18);
   const [verActivaNum, setVerActivaNum] = useState(null);
-  const [tab, setTab] = useState('items'); // items | versiones | historial | adjuntos | pdf
+  const [tab, setTab] = useState('items'); // items | cuotas | versiones | historial | adjuntos | pdf
 
   // Edición de la versión mientras está en Cotizado (antes de aprobarla):
   // ítems, condición de IGV, plan de cuotas, garantía, observaciones y cuentas.
@@ -278,11 +288,27 @@ export default function CotizacionDetalle() {
     && versionActiva.id_empresa_pdf != null
     && versionActiva.id_empresa_pdf !== versionActiva.id_empresa_emisora;
   const servicioGen = cot.servicios?.[0];
+  // Cuentas bancarias de la empresa emisora de la versión (sin empresa → la
+  // predeterminada) y de la que se está eligiendo en la edición.
+  const cuentasVersion = cuentasDeEmpresa(cuentas, versionActiva.id_empresa_emisora || empresaPredeterminada(empresas)?.id);
+  const cuentasEmpresaForm = cuentasDeEmpresa(cuentas, empresaForm);
   // Al aprobar, cada ítem debe llevar foto (el técnico la ve en el servicio).
   // Excepción: cobro sobre servicio existente (nace de una emergencia ya
   // atendida). El servicio ya se realizó, así que la foto deja de ser requisito.
   const faltanFotosItems = !cot.id_servicio_cobro
     && (versionActiva.items || []).some(it => !it.id_archivo);
+  // Desglose por cuota con su documentación: solo cotizaciones de Proyectos.
+  const conDocumentosCuota = admiteDocumentosCuota(cot);
+
+  // Tras adjuntar / quitar un documento de cuota: se actualiza la lista sin
+  // recargar la página (no se pierde la pestaña ni la versión que se mira) y
+  // se refresca el historial, donde queda el evento.
+  const documentosCuotaCambiados = (documentos) => {
+    setCot(c => ({ ...c, cuotas_documentos: documentos }));
+    cotizacionesService.historial(id)
+      .then(h => setHistorial(Array.isArray(h) ? h : []))
+      .catch(() => {});
+  };
 
   const iniciarEdicion = () => {
     setItemsForm(versionActiva.items.map(itemDesdeServidor));
@@ -291,7 +317,8 @@ export default function CotizacionDetalle() {
     setGarantiaForm(versionActiva.garantia || '');
     setCuotasForm(planCuotasDesdeServidor(versionActiva));
     setMonedaForm(versionActiva.moneda || 'PEN');
-    setCuentasForm(cuentasPreseleccionadas(versionActiva, cuentas));
+    // Selección guardada (null = todas las de la empresa); se acota al guardar.
+    setCuentasForm(versionActiva.cuentas_pdf ?? null);
     setEmpresaForm(String(versionActiva.id_empresa_emisora || empresaPredeterminada(empresas)?.id || ''));
     setEditandoItems(true);
     setTab('items');
@@ -316,7 +343,8 @@ export default function CotizacionDetalle() {
         tiene_cuotas: payloadCuotas.tiene_cuotas,
         plan_cuotas: payloadCuotas.plan_cuotas,
         saldo_variable: payloadCuotas.saldo_variable,
-        cuentas_pdf: cuentasForm,
+        // Solo cuentas de la empresa elegida (sin acceso a cuentas no se toca).
+        ...(cuentas.length ? { cuentas_pdf: seleccionDeEmpresa(cuentasForm, cuentasEmpresaForm) } : {}),
         ...(empresaForm ? { id_empresa_emisora: Number(empresaForm) } : {})
       });
       toast.success('Versión actualizada');
@@ -412,7 +440,7 @@ export default function CotizacionDetalle() {
         id_archivo_respaldo: aprobarForm.id_archivo_respaldo,
         // Cuentas bancarias a utilizar (opcional): precargadas desde la selección
         // guardada y ajustables en el modal. Se persisten en la versión al aprobar.
-        cuentas_pdf: cuentasAprob
+        ...(cuentas.length ? { cuentas_pdf: seleccionDeEmpresa(cuentasAprob, cuentasVersion) } : {})
       };
       if (modulo === 'emergencia') {
         payload.motivo = aprobarForm.motivo;
@@ -545,7 +573,7 @@ export default function CotizacionDetalle() {
             )}
             {puedeEditar && cotizacionDecidible && versionEditable && (
               <>
-                <button onClick={() => { setCuentasAprob(cuentasPreseleccionadas(versionActiva, cuentas)); setOpenAprobar(true); }} className="btn-primary text-xs !py-1.5 !px-3">Aprobar</button>
+                <button onClick={() => { setCuentasAprob(versionActiva.cuentas_pdf ?? null); setOpenAprobar(true); }} className="btn-primary text-xs !py-1.5 !px-3">Aprobar</button>
                 <button onClick={() => setOpenRechazo(true)} className="btn-ghost text-xs !py-1.5 !px-3">Rechazar</button>
               </>
             )}
@@ -699,6 +727,7 @@ export default function CotizacionDetalle() {
         <div className="border-b border-carbon-100 flex overflow-x-auto">
           {[
             ['items', 'Items'],
+            ...(conDocumentosCuota ? [['cuotas', `Desglose por cuota${cot.cuotas_documentos?.length ? ` (${cot.cuotas_documentos.length})` : ''}`]] : []),
             ['versiones', 'Historial de versiones'],
             ['historial', `Historial${historial.length ? ` (${historial.length})` : ''}`],
             ['adjuntos', `Adjuntos${cot.archivos?.length ? ` (${cot.archivos.length})` : ''}`],
@@ -726,7 +755,8 @@ export default function CotizacionDetalle() {
                 setGarantia={setGarantiaForm}
                 cuotas={cuotasForm}
                 setCuotas={setCuotasForm}
-                cuentas={cuentas}
+                cuentas={cuentasEmpresaForm}
+                hayCuentas={cuentas.length > 0}
                 cuentasSel={cuentasForm}
                 setCuentasSel={setCuentasForm}
                 empresas={empresas}
@@ -750,6 +780,17 @@ export default function CotizacionDetalle() {
             ) : (
               <ItemsView version={versionActiva} igvTasa={igvTasa} />
             )}
+          </div>
+        )}
+
+        {tab === 'cuotas' && conDocumentosCuota && (
+          <div className="p-4">
+            <DocumentosCuotas
+              cot={cot}
+              version={versionActiva}
+              editable={puedeEditar && !cotizacionAnulada}
+              onCambio={documentosCuotaCambiados}
+            />
           </div>
         )}
 
@@ -816,6 +857,7 @@ export default function CotizacionDetalle() {
                           <span>Usuario desconocido</span>
                         )}
                       </div>
+                      {ev.detalle && <div className="mt-1 text-xs text-carbon-600">{ev.detalle}</div>}
                       {ev.motivo && <div className="mt-1 text-xs text-carbon-500 italic line-clamp-2">"{ev.motivo}"</div>}
                     </div>
                     <div className="text-xs text-carbon-400 whitespace-nowrap">{formatFechaHora(ev.fecha_evento)}</div>
@@ -1201,10 +1243,10 @@ export default function CotizacionDetalle() {
           {/* Cuentas bancarias a utilizar: opcional, precargadas desde la
               selección guardada de la versión y ajustables antes de aprobar. */}
           <SelectorCuentas
-            cuentas={cuentas}
+            cuentas={cuentasVersion}
+            hayCuentas={cuentas.length > 0}
             seleccion={cuentasAprob}
-            onToggle={(idc, marcada) => setCuentasAprob(sel =>
-              marcada ? [...sel, idc] : sel.filter(x => x !== idc))}
+            onChange={setCuentasAprob}
           />
         </form>
       </Modal>
@@ -1354,7 +1396,7 @@ function ItemsView({ version, igvTasa }) {
   );
 }
 
-function ItemsEditor({ items, setItems, modoIgv, setModoIgv, observ, setObserv, garantia, setGarantia, cuotas, setCuotas, cuentas, cuentasSel, setCuentasSel, empresas, empresaSel, setEmpresaSel, empresaActual, idEmpresaPdf, igvTasa, totales, moneda, setMoneda, monedaOriginal, monedaBloqueada, tienePdf, onCancel, onSave, saving }) {
+function ItemsEditor({ items, setItems, modoIgv, setModoIgv, observ, setObserv, garantia, setGarantia, cuotas, setCuotas, cuentas, hayCuentas, cuentasSel, setCuentasSel, empresas, empresaSel, setEmpresaSel, empresaActual, idEmpresaPdf, igvTasa, totales, moneda, setMoneda, monedaOriginal, monedaBloqueada, tienePdf, onCancel, onSave, saving }) {
   const cargaFoto = useCargaArchivos();
   const monedas = useMonedas();
   // Mientras carga el catálogo (o si falla) se muestra al menos la vigente.
@@ -1427,7 +1469,7 @@ function ItemsEditor({ items, setItems, modoIgv, setModoIgv, observ, setObserv, 
         <SelectorEmpresaEmisora
           empresas={empresas}
           value={empresaSel}
-          onChange={setEmpresaSel}
+          onChange={id => { setEmpresaSel(id); setCuentasSel(null); }}
           actual={empresaActual}
         />
         {idEmpresaPdf != null && empresaSel && Number(empresaSel) !== idEmpresaPdf && (
@@ -1439,9 +1481,9 @@ function ItemsEditor({ items, setItems, modoIgv, setModoIgv, observ, setObserv, 
 
       <SelectorCuentas
         cuentas={cuentas}
+        hayCuentas={hayCuentas}
         seleccion={cuentasSel}
-        onToggle={(idc, marcada) => setCuentasSel(sel =>
-          marcada ? [...sel, idc] : sel.filter(x => x !== idc))}
+        onChange={setCuentasSel}
       />
 
       <div className="flex justify-end gap-2">

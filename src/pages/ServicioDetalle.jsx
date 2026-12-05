@@ -421,7 +421,17 @@ export default function ServicioDetalle() {
   // Vencido el plazo, el técnico no puede cerrar hasta que el super admin habilite
   // ESE servicio. Admin y super admin cierran siempre.
   const cierreBloqueadoTecnico = !!plazoCierre && !plazoCierre.puede_cerrar_tecnico;
+  // El coordinador cierra los CORRECTIVOS con la OT cargada, aunque el plazo haya
+  // vencido: en ese caso queda constancia del cierre fuera de plazo.
+  // Espejo de backend/utils/cierreServicio.js.
+  const esCorrectivo = !!s.correctivo && s.correctivo.estado !== 0;
+  const cierraComoCoordinador = esCoordinador && esCorrectivo;
+  // Quien puede cerrar aunque el plazo esté vencido (sin habilitación).
+  const cierraSinPlazo = esSuperAdmin || esAdmin || cierraComoCoordinador;
+  // Constancia del cierre fuera de plazo (solo en servicios ya finalizados).
+  const cierreFueraPlazo = s.cierre_fuera_plazo || null;
   const puedeFinalizar = s.estado_servicio === 'En curso' && (esSuperAdmin || esAdmin ||
+    cierraComoCoordinador ||
     (esTecnico && !cierreBloqueadoTecnico
       && s.asignaciones?.some(a => a.id_tecnico === user.id_tecnico && (a.responsable_documentacion || s.asignaciones.length === 1))));
   const puedeRevisar = s.estado_servicio === 'En revisión administrativa' && (esSuperAdmin || esAdmin || user.rol_codigo === 'contabilidad');
@@ -662,9 +672,10 @@ export default function ServicioDetalle() {
 
   // El cierre no vuelve a pedir nada: las fotos, la guía y la OT se registran
   // durante el servicio, en sus propias secciones. Aquí todos los campos son
-  // opcionales; lo único que se sigue exigiendo al técnico es tener la OT
-  // cargada, porque es el documento que arrastra el circuito administrativo.
-  const requiereOt = esTecnico && !(esSuperAdmin || esAdmin);
+  // opcionales; lo único que se sigue exigiendo al técnico (y al coordinador
+  // que cierra un correctivo) es tener la OT cargada, porque es el documento
+  // que arrastra el circuito administrativo.
+  const requiereOt = (esTecnico || cierraComoCoordinador) && !(esSuperAdmin || esAdmin);
   const otOk = !requiereOt || tieneOt;
 
   // Finalizar abre primero la PREVISUALIZACIÓN del informe: el técnico revisa lo
@@ -1182,7 +1193,8 @@ export default function ServicioDetalle() {
                 El técnico tenía hasta el {formatFecha(plazoCierre.fecha_limite)} ({plazoCierre.plazo_dias} día(s) desde la fecha programada).
                 {plazoCierre.habilitado
                   ? ' El super administrador habilitó el cierre: el permiso se consume al finalizar el servicio.'
-                  : ' Solo el super administrador puede habilitar el cierre de este servicio.'}
+                  : ' Solo el super administrador puede habilitar el cierre del técnico.'}
+                {cierraSinPlazo && ' Puedes finalizarlo igualmente: quedará constancia de que se cerró fuera de plazo.'}
               </div>
             </div>
             {esSuperAdmin && (
@@ -1212,6 +1224,12 @@ export default function ServicioDetalle() {
           resumen={
             <>
               <span className={badgeEstado(s.estado_servicio)}>{s.estado_servicio}</span>
+              {cierreFueraPlazo && (
+                <span className="badge-amber"
+                  title={`Cerrado por ${cierreFueraPlazo.usuario || '—'}${cierreFueraPlazo.rol ? ` (${cierreFueraPlazo.rol})` : ''} el ${formatFechaHora(cierreFueraPlazo.fecha)}. El plazo venció el ${formatFecha(cierreFueraPlazo.fecha_limite)}: ${cierreFueraPlazo.dias_vencido} día(s) de atraso${cierreFueraPlazo.habilitado ? `, con habilitación de ${cierreFueraPlazo.habilitado_por || 'el super administrador'}` : ''}.`}>
+                  Cerrado fuera de plazo
+                </span>
+              )}
               {finalizadoSinGuia && (
                 <span className="badge-amber" title="Se finalizó sin guía de salida. Cárgala en la tarjeta «Guía de salida» para completarlo.">
                   Sin guía
@@ -2182,7 +2200,7 @@ export default function ServicioDetalle() {
               </p>
             ) : (
               <p className={`text-xs ${requiereOt ? 'text-rose-600' : 'text-amber-700'}`}>
-                Todavía no hay OT registrada.{requiereOt && ' Como técnico, debe registrarla en la sección "Orden de trabajo" antes de finalizar.'}
+                Todavía no hay OT registrada.{requiereOt && ' Debe registrarla en la sección "Orden de trabajo" antes de finalizar.'}
               </p>
             )}
           </div>
@@ -2192,6 +2210,12 @@ export default function ServicioDetalle() {
               <input type="checkbox" checked={finalizarForm.finalizar_observado} onChange={e => setFinalizarForm(f => ({ ...f, finalizar_observado: e.target.checked }))} />
               <span>Finalizar como <strong>observado</strong> (sin guía) — requiere permiso Admin/Super Admin.</span>
             </label>
+          )}
+          {plazoCierre?.vencido && (
+            <p className="text-xs text-amber-700 bg-amber-50 ring-1 ring-amber-200 rounded-md p-3">
+              El plazo de cierre venció el {formatFecha(plazoCierre.fecha_limite)} ({plazoCierre.dias_vencido} día(s) de atraso):
+              el servicio quedará registrado como <strong>cerrado fuera de plazo</strong>, con tu usuario, fecha y hora.
+            </p>
           )}
           <p className="text-xs text-slate-500">Al finalizar, se generará servicio realizado y pasará a <strong>En revisión administrativa</strong>. Admin/Contabilidad debe revisar para enviar a gestión de cobros.</p>
         </form>
