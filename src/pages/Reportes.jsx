@@ -15,6 +15,7 @@ import { useAuth } from '../features/auth/AuthContext.jsx';
 import { formatFecha, formatFechaHora, formatMonto, badgeEstado, codigosAscensores, resumenAscensores, hoyISO } from '../utils/formatters.js';
 import { prepararTablaExcel, insertarColumnaMoneda, celdaNumerica, etiquetaMoneda, FORMATO_EXCEL } from '../utils/excelNumeros.js';
 import { generarReportePDF } from '../utils/pdfReport.js';
+import PrecioServicio, { precioOrdenServicio } from '../components/servicios/PrecioServicio.jsx';
 import { esFacturado } from '../utils/estadoFactura.js';
 import { ESTADOS_EMERGENCIA, ESTADOS_CORRECTIVO } from '../utils/estadoServicio.js';
 import { opcionesUrgencia, etiquetaUrgencia, badgeUrgencia } from '../utils/urgenciaAtencion.js';
@@ -713,7 +714,8 @@ const COLUMNAS_SERVICIO = {
   fecha: 'fecha_programada',
   tecnicos: tecnicosDe,
   estado: 'estado_servicio',
-  precio: 'precio_interno'
+  // El mismo importe que pinta la celda (mensual del plan en sus visitas).
+  precio: precioOrdenServicio
 };
 
 const COLUMNAS_OPERATIVOS = {
@@ -745,7 +747,7 @@ function TablaOperativos({ data, orden, puedeVerPrecio }) {
             <td className="table-td text-xs">{formatFecha(s.fecha_programada)}</td>
             <td className="table-td text-xs">{tecnicosDe(s) || '—'}</td>
             <td className="table-td"><span className={badgeEstado(s.estado_servicio)}>{s.estado_servicio}</span></td>
-            {puedeVerPrecio && <td className="table-td text-right font-mono">{formatMonto(s.precio_interno, s.moneda)}</td>}
+            {puedeVerPrecio && <td className="table-td text-right font-mono"><PrecioServicio servicio={s} /></td>}
             {puedeVerPrecio && <td className="table-td text-right font-mono">{s.cobro ? formatMonto(s.cobro.total_abonado, s.cobro.moneda || s.moneda) : '—'}</td>}
             {puedeVerPrecio && <td className="table-td text-right font-mono">{s.cobro ? formatMonto(s.cobro.saldo_pendiente, s.cobro.moneda || s.moneda) : '—'}</td>}
           </tr>
@@ -765,7 +767,7 @@ const COLUMNAS_SERVICIOS_FINALIZADOS = {
   estado_admin: 'estado_administrativo',
   cobro: 'estado_cobro',
   factura: 'estado_facturacion',
-  precio: 'servicio.precio_interno'
+  precio: r => precioOrdenServicio(r.servicio)
 };
 
 function TablaServiciosFinalizados({ data, orden, puedeVerPrecio }) {
@@ -790,7 +792,7 @@ function TablaServiciosFinalizados({ data, orden, puedeVerPrecio }) {
             <td className="table-td"><span className={badgeEstado(r.estado_administrativo)}>{r.estado_administrativo}</span></td>
             <td className="table-td"><span className={badgeEstado(r.estado_cobro)}>{r.estado_cobro}</span></td>
             <td className="table-td"><span className={badgeEstado(r.estado_facturacion)}>{r.estado_facturacion}</span></td>
-            {puedeVerPrecio && <td className="table-td text-right font-mono">{formatMonto(r.servicio?.precio_interno, r.servicio?.moneda)}</td>}
+            {puedeVerPrecio && <td className="table-td text-right font-mono"><PrecioServicio servicio={r.servicio} /></td>}
           </tr>
         ))}
       </tbody>
@@ -897,7 +899,7 @@ function TablaMantenimientosCumplidos({ data, orden, puedeVerPrecio }) {
             <td className="table-td text-xs">{formatFecha(s.fecha_programada)}</td>
             <td className="table-td text-xs">{frecuenciaDe(s) || '—'}</td>
             <td className="table-td"><span className={badgeEstado(s.estado_servicio)}>{s.estado_servicio}</span></td>
-            {puedeVerPrecio && <td className="table-td text-right font-mono">{formatMonto(s.precio_interno, s.moneda)}</td>}
+            {puedeVerPrecio && <td className="table-td text-right font-mono"><PrecioServicio servicio={s} /></td>}
           </tr>
         ))}
       </tbody>
@@ -1223,7 +1225,7 @@ const COLUMNAS_FACT = {
   codigo: 'servicio.codigo',
   cliente: 'servicio.cliente.nombre',
   fecha: 'fecha_realizacion',
-  precio: 'servicio.precio_interno',
+  precio: r => precioOrdenServicio(r.servicio),
   estado: 'estado_facturacion'
 };
 
@@ -1243,7 +1245,7 @@ function TablaFact({ data, orden, puedeVerPrecio }) {
             <td className="table-td font-mono text-xs">{r.servicio?.codigo}</td>
             <td className="table-td text-xs">{r.servicio?.cliente?.nombre}</td>
             <td className="table-td text-xs">{formatFecha(r.fecha_realizacion)}</td>
-            {puedeVerPrecio && <td className="table-td text-right font-mono">{formatMonto(r.servicio?.precio_interno, r.servicio?.moneda)}</td>}
+            {puedeVerPrecio && <td className="table-td text-right font-mono"><PrecioServicio servicio={r.servicio} /></td>}
             <td className="table-td"><span className={badgeEstado(r.estado_facturacion)}>{r.estado_facturacion}</span></td>
           </tr>
         ))}
@@ -1660,7 +1662,7 @@ function HistorialAscensor({ data, orden, puedeVerPrecio }) {
                 <td className="table-td"><span className={badgeEstado(s.estado_servicio)}>{s.estado_servicio}</span></td>
                 <td className="table-td text-center" {...celdaNumerica(s.guias?.length || 0, FORMATO_EXCEL.entero)}>{s.guias?.length || 0}</td>
                 <td className="table-td text-center" {...celdaNumerica(s.evidencias?.length || 0, FORMATO_EXCEL.entero)}>{s.evidencias?.length || 0}</td>
-                {puedeVerPrecio && <td className="table-td text-right font-mono">{formatMonto(s.precio_interno, s.moneda)}</td>}
+                {puedeVerPrecio && <td className="table-td text-right font-mono"><PrecioServicio servicio={s} /></td>}
               </tr>
             ))}
           </tbody>

@@ -12,12 +12,13 @@ import ThOrden from '../components/common/ThOrden.jsx';
 import { ListaMovil, FilaMovil, AccionFila } from '../components/common/ListaMovil.jsx';
 import PanelFiltros from '../components/common/PanelFiltros.jsx';
 import { useToast } from '../components/common/Toast.jsx';
-import { badgeEstado, formatFecha, formatMonto, codigosAscensores, resumenAscensores } from '../utils/formatters.js';
+import { badgeEstado, formatFecha, codigosAscensores, resumenAscensores } from '../utils/formatters.js';
 import { ESTADOS_COBRO } from '../utils/estadoCobro.js';
 import { ESTADOS_FACTURACION } from '../utils/estadoFactura.js';
 import { useAuth } from '../features/auth/AuthContext.jsx';
 import { puedeEditarRegistrosEmergencia } from '../utils/estadoServicio.js';
 import BotonHistorial from '../components/common/HistorialCambios.jsx';
+import PrecioServicio from '../components/servicios/PrecioServicio.jsx';
 
 import { usePersistentState } from '../utils/usePersistentState.js';
 const FILTROS_INICIALES = { q: '', id_cliente: '', estado_cobro: '', estado_facturacion: '', desde: '', hasta: '' };
@@ -167,7 +168,9 @@ export default function ServiciosRealizados() {
                 <ThOrden campo="estado_administrativo" orden={orden}>Admin.</ThOrden>
                 {verCobroFactura && <ThOrden campo="estado_cobro" orden={orden}>Cobro</ThOrden>}
                 {verCobroFactura && <ThOrden campo="estado_facturacion" orden={orden}>Factura</ThOrden>}
-                {puedeVerPrecio && <ThOrden campo="precio" orden={orden} className="text-right">Precio</ThOrden>}
+                {/* «total»: orden por el mismo importe que pinta la celda (mensual del
+                    plan en sus visitas), el de la columna «Total» de Contabilidad. */}
+                {puedeVerPrecio && <ThOrden campo="total" orden={orden} className="text-right">Precio</ThOrden>}
                 <th className="table-th text-right">Acciones</th>
               </tr></thead>
               <tbody className="divide-y divide-slate-100">
@@ -202,7 +205,7 @@ export default function ServiciosRealizados() {
                       <td className="table-td"><span className={badgeEstado(r.estado_administrativo)}>{r.estado_administrativo}</span></td>
                       {verCobroFactura && <td className="table-td"><span className={badgeEstado(r.estado_cobro)}>{r.estado_cobro}</span></td>}
                       {verCobroFactura && <td className="table-td"><span className={badgeEstado(r.estado_facturacion)}>{r.estado_facturacion}</span></td>}
-                      {puedeVerPrecio && <td className="table-td text-right font-mono">{formatMonto(r.servicio?.precio_interno, r.servicio?.moneda)}</td>}
+                      {puedeVerPrecio && <td className="table-td text-right font-mono"><PrecioServicio servicio={r.servicio} /></td>}
                       <td className="table-td text-right whitespace-nowrap space-x-2">
                         {(r.observaciones_tecnicas || r.descargo_tecnico) && (
                           <button onClick={() => setOpenDetalle(r)} className="text-brand-700 text-xs hover:underline">Notas</button>
@@ -255,7 +258,7 @@ export default function ServiciosRealizados() {
                     ['Realizado', formatFecha(r.fecha_realizacion)],
                     ['Técnicos', r.servicio?.asignaciones?.map(a => a.tecnico?.nombre).join(', ') || null],
                     ['Resp. documental', docu?.tecnico?.nombre || null],
-                    ...(puedeVerPrecio ? [['Precio', formatMonto(r.servicio?.precio_interno, r.servicio?.moneda)]] : [])
+                    ...(puedeVerPrecio ? [['Precio', <PrecioServicio key="precio" servicio={r.servicio} />]] : [])
                   ]}
                   acciones={(tieneNotas || (puedeRevisar && r.servicio?.estado_servicio === 'En revisión administrativa') || (guias[0]?.archivo)) && (
                     <>

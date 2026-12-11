@@ -15,14 +15,17 @@ import { useAuth } from '../features/auth/AuthContext.jsx';
 import ClienteAutocomplete from '../components/common/ClienteAutocomplete.jsx';
 import AdjuntosRegistroModal, { ADJUNTOS_EMERGENCIA } from '../components/common/AdjuntosRegistroModal.jsx';
 import FiltrosEjecucionTecnico, { FILTROS_EJECUCION_VACIOS, contarFiltrosActivos } from '../components/common/FiltrosEjecucionTecnico.jsx';
-import { badgeEstado, formatFecha, formatFechaHora, hoyISO, nombreCliente, nombreEdificio } from '../utils/formatters.js';
+import {
+  badgeEstado, formatFechaHora, hoyISO, nombreCliente, nombreEdificio,
+  nowDateTimeLocalLima, isoToDateTimeLocalLima, dateTimeLocalLimaToISO
+} from '../utils/formatters.js';
 import { esAscensorServiciable } from '../utils/ascensoresSeleccion.js';
 import { esEmergenciaCerrada, esEmergenciaEditable, estaServicioFinalizado, ESTADOS_EMERGENCIA, ROLES_EDICION_EMERGENCIA } from '../utils/estadoServicio.js';
 import BotonHistorial, { HistorialCambiosModal } from '../components/common/HistorialCambios.jsx';
 import ProgramacionDias from '../components/common/ProgramacionDias.jsx';
 import SelectorUrgencia from '../components/common/SelectorUrgencia.jsx';
 import {
-  tramoDeUnDia, tramosDeServicio, fechasDesdeTramos, payloadDias, errorDeTramos, etiquetaProgramacion
+  tramoDeUnDia, tramosDeServicio, fechasDesdeTramos, payloadDias, errorDeTramos
 } from '../utils/programacion.js';
 import { URGENCIA_INICIAL, opcionesUrgencia, esUrgenciaAnterior, etiquetaUrgencia, badgeUrgencia } from '../utils/urgenciaAtencion.js';
 
@@ -40,7 +43,13 @@ const FORM_ID = 'form-emergencia';
 // un tramo con desde === hasta; un rango, uno con hasta posterior. Se combinan.
 // Sin campos económicos: la emergencia se registra siempre sin costo (el
 // backend la crea en 0 y marcada `sin_cobro`).
-const inicial = { id_cliente: '', id_ascensor: '', motivo: '', nivel_urgencia: URGENCIA_INICIAL.emergencia, tramos: [], hora_programada: '', fecha_estimada_entrega: '', observaciones: '' };
+// `fecha_reporte`: «YYYY-MM-DDTHH:mm» (hora de Lima) de cuándo avisó el cliente;
+// suele registrarse después del aviso, así que es editable (por defecto, ahora).
+const inicial = { id_cliente: '', id_ascensor: '', motivo: '', nivel_urgencia: URGENCIA_INICIAL.emergencia, fecha_reporte: '', tramos: [], hora_programada: '', fecha_estimada_entrega: '', observaciones: '' };
+
+// Fecha de registro: el alta en el sistema (las filas antiguas sin ella caen a
+// la fecha reportada, que hasta el 10/12/2026 se llenaba en el mismo momento).
+const fechaRegistro = (em) => em.date_time_registration || em.fecha_reporte;
 
 // `numero_ot`: N.º de orden de trabajo del servicio vinculado (la sube el
 // técnico durante la ejecución); el backend busca por coincidencia parcial.
@@ -112,7 +121,7 @@ export default function Emergencias() {
 
   const abrirNuevo = () => {
     setEditando(null);
-    setForm({ ...inicial, tramos: [tramoDeUnDia(hoyISO())] });
+    setForm({ ...inicial, fecha_reporte: nowDateTimeLocalLima(), tramos: [tramoDeUnDia(hoyISO())] });
     setAsignaciones([]);
     setAdjuntosBorrador([]);
     setOpen(true);
@@ -130,6 +139,7 @@ export default function Emergencias() {
       id_ascensor: String(em.id_ascensor || ''),
       motivo: em.motivo || '',
       nivel_urgencia: urgenciaDe(em) || URGENCIA_INICIAL.emergencia,
+      fecha_reporte: isoToDateTimeLocalLima(em.fecha_reporte),
       tramos: tramosDeServicio(em.servicio),
       hora_programada: em.servicio?.hora_programada || '',
       fecha_estimada_entrega: em.servicio?.fecha_estimada_entrega ? String(em.servicio.fecha_estimada_entrega).slice(0, 10) : '',
@@ -185,10 +195,16 @@ export default function Emergencias() {
       const consistencia = validarConsistenciaAsignaciones(asignaciones);
       if (!consistencia.ok) return toast.error(consistencia.error);
     }
+    if (!form.fecha_reporte) return toast.error('Indique la fecha y hora en que se reportó la emergencia.');
+    // Mismo formato y huso en ambos lados: comparar los textos es comparar las fechas.
+    if (form.fecha_reporte > nowDateTimeLocalLima()) {
+      return toast.error('La fecha y hora reportada no puede ser posterior al momento actual.');
+    }
     const errorProgramacion = errorDeTramos(form.tramos);
     if (errorProgramacion) return toast.error(errorProgramacion);
     // La fecha programada del servicio es siempre el PRIMER día de trabajo.
     const primerDia = fechasDesdeTramos(form.tramos)[0];
+    const fechaReporte = dateTimeLocalLimaToISO(form.fecha_reporte);
     guardandoRef.current = true;
     setGuardando(true);
     try {
@@ -200,6 +216,7 @@ export default function Emergencias() {
           id_ascensor: form.id_ascensor,
           motivo: form.motivo,
           nivel_urgencia: form.nivel_urgencia,
+          fecha_reporte: fechaReporte,
           dias: payloadDias(form.tramos),
           fecha_programada: primerDia,
           hora_programada: form.hora_programada,
@@ -215,6 +232,7 @@ export default function Emergencias() {
         const { tramos, ...resto } = form;
         const payload = {
           ...resto,
+          fecha_reporte: fechaReporte,
           dias: payloadDias(tramos),
           fecha_programada: primerDia,
           tecnicos: asignaciones,
@@ -271,11 +289,11 @@ export default function Emergencias() {
             <table className="table-base">
               <thead><tr>
                 {/* Orden en el servidor: ORDENES_EMERGENCIAS en emergenciasController. */}
-                <ThOrden campo="reportada" orden={orden}>Reportada</ThOrden>
+                <ThOrden campo="registro" orden={orden}>Fecha de registro</ThOrden>
                 <ThOrden campo="edificio" orden={orden}>Edificio-Obra / Ascensor</ThOrden>
                 <ThOrden campo="motivo" orden={orden}>Motivo</ThOrden>
-                <ThOrden campo="programada" orden={orden}>Fecha programada</ThOrden>
-                <ThOrden campo="estimada" orden={orden}>Fecha estimada término</ThOrden>
+                <ThOrden campo="reportada" orden={orden}>Fecha reportada</ThOrden>
+                <ThOrden campo="ejecucion" orden={orden}>Fecha de ejecución</ThOrden>
                 <ThOrden campo="estado" orden={orden}>Estado</ThOrden>
                 <ThOrden campo="urgencia" orden={orden}>Estado interno</ThOrden>
                 <ThOrden campo="servicio" orden={orden}>Servicio</ThOrden>
@@ -294,11 +312,11 @@ export default function Emergencias() {
                     && !e.servicio.id_cotizacion;
                   return (
                   <tr key={e.id} className="table-row-hover">
-                    <td className="table-td text-xs">{formatFechaHora(e.fecha_reporte)}</td>
+                    <td className="table-td text-xs">{formatFechaHora(fechaRegistro(e))}</td>
                     <td className="table-td text-xs"><div>{nombreEdificio(e.ascensor?.edificio) || nombreCliente(e.cliente)}</div><div className="font-mono text-slate-500">{e.ascensor?.codigo}</div></td>
                     <td className="table-td text-sm">{e.motivo}</td>
-                    <td className="table-td text-xs" title={etiquetaProgramacion(e.servicio).detalle}>{etiquetaProgramacion(e.servicio).texto}</td>
-                    <td className="table-td text-xs">{e.servicio?.fecha_estimada_entrega ? formatFecha(e.servicio.fecha_estimada_entrega) : '—'}</td>
+                    <td className="table-td text-xs">{formatFechaHora(e.fecha_reporte)}</td>
+                    <td className="table-td text-xs">{formatFechaHora(e.ejecucion?.fecha_inicio_real)}</td>
                     <td className="table-td"><span className={badgeEstado(e.estado_emergencia)}>{e.estado_emergencia}</span></td>
                     <td className="table-td">
                       {/* Informativa: se cambia aquí en cualquier estado. */}
@@ -403,9 +421,9 @@ export default function Emergencias() {
                     </>
                   }
                   datos={[
+                    ['Registro', formatFechaHora(fechaRegistro(e))],
                     ['Reportada', formatFechaHora(e.fecha_reporte)],
-                    ['Programada', etiquetaProgramacion(e.servicio).texto],
-                    ['Estimada término', e.servicio?.fecha_estimada_entrega ? formatFecha(e.servicio.fecha_estimada_entrega) : null],
+                    ['Ejecución', e.ejecucion?.fecha_inicio_real ? formatFechaHora(e.ejecucion.fecha_inicio_real) : null],
                     ['Técnico', tecnicos || 'Sin asignar'],
                     ['N.º OT', e.servicio?.numero_ot || null]
                   ]}
@@ -483,6 +501,13 @@ export default function Emergencias() {
                 {URGENCIAS.map(u => <option key={u.codigo} value={u.codigo}>{u.etiqueta}</option>)}
               </select>
               <p className="text-xs text-slate-500 mt-1">Solo informativo. También se cambia desde la lista, en cualquier momento.</p>
+            </div>
+            <div>
+              <label className="label">Fecha y hora reportada *</label>
+              <input type="datetime-local" className="input" required max={nowDateTimeLocalLima()}
+                value={form.fecha_reporte}
+                onChange={e => setForm(f => ({ ...f, fecha_reporte: e.target.value }))} />
+              <p className="text-xs text-slate-500 mt-1">Cuándo avisó el cliente. La fecha de registro se guarda sola.</p>
             </div>
             <div className="sm:col-span-2">
               <ProgramacionDias

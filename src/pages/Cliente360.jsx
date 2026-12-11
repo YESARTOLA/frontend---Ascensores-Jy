@@ -19,6 +19,7 @@ import ImpactoEliminacionEdificio from '../components/edificios/ImpactoEliminaci
 import ConfirmarEliminacion from '../components/common/ConfirmarEliminacion.jsx';
 import ContratoNuevoModal from '../components/clientes/ContratoNuevoModal.jsx';
 import { ChipsDocumentosFactura } from '../components/facturas/DocumentosFactura.jsx';
+import PrecioServicio, { precioOrdenServicio } from '../components/servicios/PrecioServicio.jsx';
 import { useClasificaciones } from '../hooks/useClasificaciones.js';
 import { AREAS_CLIENTE, ETIQUETA_AREA, areasDelCliente } from '../utils/areasCliente.js';
 
@@ -546,7 +547,8 @@ function SeccionServicios({ titulo, data, accent, puedeVerPrecio, clienteId, cli
     fecha: fechaHoraProgramada,
     tecnicos: s => s.asignaciones?.map(a => a.tecnico?.nombre).join(', '),
     estado: 'estado_servicio',
-    precio: 'precio_interno'
+    // El mismo importe que pinta la celda (mensual del plan en sus visitas).
+    precio: precioOrdenServicio
   });
   const nProyectos = data.filter(s => s.tipo_registro === 'proyecto').length;
   const nServicios = data.length - nProyectos;
@@ -590,7 +592,8 @@ function SeccionServicios({ titulo, data, accent, puedeVerPrecio, clienteId, cli
                   <td className="table-td text-xs">{formatFecha(s.fecha_programada)} {s.hora_programada || ''}</td>
                   <td className="table-td text-xs">{s.asignaciones?.map(a => a.tecnico?.nombre).join(', ') || '—'}</td>
                   <td className="table-td"><span className={badgeEstado(s.estado_servicio)}>{s.estado_servicio}</span></td>
-                  {puedeVerPrecio && <td className="table-td text-right font-mono">{formatMonto(s.precio_interno, s.moneda)}</td>}
+                  {/* Visita de plan: el mensual del plan, no su precio_interno (0). */}
+                  {puedeVerPrecio && <td className="table-td text-right font-mono"><PrecioServicio servicio={s} /></td>}
                 </tr>
               ))}
             </tbody>
