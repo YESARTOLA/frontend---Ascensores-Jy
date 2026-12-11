@@ -7,8 +7,11 @@
  * servicio ni nada más, y se puede cambiar en cualquier momento desde el
  * listado (SelectorUrgencia), aunque el servicio ya esté en campo o cerrado.
  *
- *   Emergencias: En seguimiento · Cotizado · Aceptado
+ *   Emergencias: Observación · Cotizado · Aceptado
  *   Correctivos: Urgente · Programación · Importación
+ *
+ * «Observación» reemplazó a «En seguimiento» el 11/12/2026; las emergencias
+ * que lo tenían se migraron a «Observación».
  *
  * Los registros anteriores conservan su valor antiguo (alta / media / baja), que
  * se muestra en gris como «valor anterior» hasta que se elija una opción nueva.
@@ -16,7 +19,7 @@
 
 export const URGENCIAS = {
   emergencia: [
-    { codigo: 'en_seguimiento', etiqueta: 'En seguimiento', badge: 'badge-amber' },
+    { codigo: 'observacion', etiqueta: 'Observación', badge: 'badge-amber' },
     { codigo: 'cotizado', etiqueta: 'Cotizado', badge: 'badge-blue' },
     { codigo: 'aceptado', etiqueta: 'Aceptado', badge: 'badge-green' }
   ],
@@ -28,10 +31,10 @@ export const URGENCIAS = {
 };
 
 // Valor con que nace el registro (preseleccionado en los formularios).
-export const URGENCIA_INICIAL = { emergencia: 'en_seguimiento', correctivo: 'programacion' };
+export const URGENCIA_INICIAL = { emergencia: 'observacion', correctivo: 'programacion' };
 
-// Niveles de antes del cambio.
-const NIVELES_ANTERIORES = { alta: 'Alta', media: 'Media', baja: 'Baja', seguimiento: 'Seguimiento' };
+// Valores que ya no se ofrecen (se leen en registros antiguos).
+const NIVELES_ANTERIORES = { alta: 'Alta', media: 'Media', baja: 'Baja', seguimiento: 'Seguimiento', en_seguimiento: 'En seguimiento' };
 
 const opcion = (valor) =>
   URGENCIAS.emergencia.find(u => u.codigo === valor) || URGENCIAS.correctivo.find(u => u.codigo === valor);

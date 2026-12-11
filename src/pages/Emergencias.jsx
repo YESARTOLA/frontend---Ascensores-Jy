@@ -29,7 +29,7 @@ import {
 } from '../utils/programacion.js';
 import { URGENCIA_INICIAL, opcionesUrgencia, esUrgenciaAnterior, etiquetaUrgencia, badgeUrgencia } from '../utils/urgenciaAtencion.js';
 
-// «Estado interno» (columna nivel_urgencia), informativo: En seguimiento · Cotizado · Aceptado (utils/urgenciaAtencion.js).
+// «Estado interno» (columna nivel_urgencia), informativo: Observación · Cotizado · Aceptado (utils/urgenciaAtencion.js).
 const URGENCIAS = opcionesUrgencia('emergencia');
 import { actualizarFilaAsignacion, validarConsistenciaAsignaciones, tecnicosDisponiblesPara } from '../utils/asignaciones.js';
 
