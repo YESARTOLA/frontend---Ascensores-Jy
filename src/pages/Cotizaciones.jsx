@@ -18,6 +18,7 @@ import ConfirmarEliminacion from '../components/common/ConfirmarEliminacion.jsx'
 import EmptyState from '../components/common/EmptyState.jsx';
 import Pagination, { usePaginatedList } from '../components/common/Pagination.jsx';
 import ThOrden from '../components/common/ThOrden.jsx';
+import EmpresaEmisoraCelda, { AYUDA_EMPRESA_EMISORA } from '../components/common/EmpresaEmisoraCelda.jsx';
 import PadreTabs from '../components/common/PadreTabs.jsx';
 import { useToast } from '../components/common/Toast.jsx';
 import BarraProgresoCarga from '../components/common/BarraProgresoCarga.jsx';
@@ -771,6 +772,7 @@ export default function Cotizaciones() {
                     <ThOrden campo="cliente" orden={orden}>Cliente</ThOrden>
                     <ThOrden campo="ascensores" orden={orden}>Ascensor(es)</ThOrden>
                     <ThOrden campo="tipo" orden={orden}>Tipo</ThOrden>
+                    <ThOrden campo="empresa" orden={orden} title={AYUDA_EMPRESA_EMISORA}>Empresa emisora</ThOrden>
                     <ThOrden campo="version" orden={orden}>Versión</ThOrden>
                     <ThOrden campo="monto" orden={orden} className="text-right">Monto</ThOrden>
                     <ThOrden campo="estado_version" orden={orden}>Estado versión</ThOrden>
@@ -800,6 +802,8 @@ export default function Cotizaciones() {
                           })()}
                         </td>
                         <td className="table-td"><TipoServicioCelda cotizacion={c} /></td>
+                        {/* Empresa de la versión de la fila (la misma del PDF). */}
+                        <td className="table-td text-xs"><EmpresaEmisoraCelda empresa={v?.empresa_emisora} /></td>
                         <td className="table-td">v{v?.numero_version || c.version_activa}</td>
                         <td className="table-td text-right">{formatMonto(v?.monto_total, v?.moneda)}</td>
                         <td className="table-td"><span className={`badge ${badgeEstado(v?.estado_version)}`}>{v?.estado_version || '—'}</span></td>
@@ -860,6 +864,11 @@ export default function Cotizaciones() {
                       <span className={`badge ${badgeEstado(v?.estado_version)}`}>{v?.estado_version}</span>
                       <span className="font-medium">{formatMonto(v?.monto_total, v?.moneda)}</span>
                     </div>
+                    {v?.empresa_emisora && (
+                      <div className="mt-1 text-xs text-carbon-500" title={AYUDA_EMPRESA_EMISORA}>
+                        Empresa: <span className="text-carbon-700">{v.empresa_emisora.razon_social}</span>
+                      </div>
+                    )}
                     {c.servicios?.length > 0 && (
                       <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs">
                         <span className="text-carbon-500">Servicio:</span>

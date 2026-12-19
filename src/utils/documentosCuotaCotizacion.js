@@ -1,8 +1,8 @@
 /**
  * Documentación por cuota de las cotizaciones de Proyectos: factura,
- * constancia de pago, detracción y un documento adicional por cuota (un
- * archivo por tipo). Vive solo en la cotización: no se copia al proyecto al
- * aprobar ni aparece en Cobros.
+ * constancia de pago, detracción y documentos adicionales por cuota, con uno
+ * o varios archivos por tipo. Vive solo en la cotización: no se copia al
+ * proyecto al aprobar ni aparece en Cobros.
  *
  * Espejo de backend/utils/documentosCuotaCotizacion.js.
  */

@@ -115,6 +115,9 @@ export default function CotizacionDetalle() {
   // Edición de la versión mientras está en Cotizado (antes de aprobarla):
   // ítems, condición de IGV, plan de cuotas, garantía, observaciones y cuentas.
   const [editandoItems, setEditandoItems] = useState(false);
+  // Edición abierta desde «Cambiar» junto a la empresa emisora: el editor
+  // enfoca su selector (arriba, junto a la moneda).
+  const [enfocarEmpresa, setEnfocarEmpresa] = useState(false);
   const [itemsForm, setItemsForm] = useState([]);
   // Más IGV / IGV incluido / Sin IGV: puede cambiarse en cualquier sentido
   // hasta aprobar (el cliente a veces pide quitarlo, o agregarlo, después de
@@ -310,7 +313,8 @@ export default function CotizacionDetalle() {
       .catch(() => {});
   };
 
-  const iniciarEdicion = () => {
+  const iniciarEdicion = ({ enfocarEmpresa: enfocar = false } = {}) => {
+    setEnfocarEmpresa(enfocar);
     setItemsForm(versionActiva.items.map(itemDesdeServidor));
     setModoIgvForm(modoIgvDeVersion(versionActiva));
     setObservForm(versionActiva.observaciones || '');
@@ -569,7 +573,7 @@ export default function CotizacionDetalle() {
               <button onClick={() => navigate(`/cotizaciones?duplicar=${cot.id}`)} className="btn-ghost text-xs !py-1.5 !px-3" title="Crea una cotización nueva precargada con estos datos">Duplicar</button>
             )}
             {puedeEditar && cotizacionDecidible && versionEditable && !editandoItems && (
-              <button onClick={iniciarEdicion} className="btn-ghost text-xs !py-1.5 !px-3" title="Ítems, orden, IGV, cuotas, garantía, observaciones y empresa emisora (hasta aprobar)">Editar items / IGV</button>
+              <button onClick={() => iniciarEdicion()} className="btn-ghost text-xs !py-1.5 !px-3" title="Ítems, orden, IGV, cuotas, garantía, observaciones y empresa emisora (hasta aprobar)">Editar items / IGV</button>
             )}
             {puedeEditar && cotizacionDecidible && versionEditable && (
               <>
@@ -659,12 +663,33 @@ export default function CotizacionDetalle() {
               // Sin empresa guardada el PDF usa la predeterminada.
               const emp = versionActiva.empresa_emisora || empresaPredeterminada(empresas);
               if (!emp) return null;
+              // Se cambia editando la versión (solo en Cotizado): «Cambiar»
+              // abre el editor con el selector de empresa enfocado. Mientras
+              // se edita, se anticipa la empresa elegida si es otra.
+              const puedeCambiarEmpresa = puedeEditar && cotizacionDecidible && versionEditable;
+              const empresaNueva = editandoItems && empresaForm && Number(empresaForm) !== emp.id
+                ? empresas.find(e => e.id === Number(empresaForm))
+                : null;
               return (
                 <div className="col-span-2 sm:col-span-3">
                   <div className="text-xs text-carbon-500">Empresa emisora</div>
-                  <div className="font-medium">
-                    {emp.razon_social} <span className="text-xs text-carbon-500 font-normal">· RUC {emp.ruc}</span>
+                  <div className="font-medium flex flex-wrap items-baseline gap-x-2">
+                    <span>
+                      {emp.razon_social} <span className="text-xs text-carbon-500 font-normal">· RUC {emp.ruc}</span>
+                    </span>
+                    {puedeCambiarEmpresa && !editandoItems && (
+                      <button type="button" onClick={() => iniciarEdicion({ enfocarEmpresa: true })}
+                        className="text-xs font-normal text-brand-700 hover:underline"
+                        title="Edita la versión con el selector de empresa emisora a la vista">
+                        Cambiar
+                      </button>
+                    )}
                   </div>
+                  {empresaNueva && (
+                    <div className="text-xs text-amber-700 mt-0.5">
+                      Al guardar pasa a {empresaNueva.razon_social} · RUC {empresaNueva.ruc}
+                    </div>
+                  )}
                 </div>
               );
             })()}
@@ -764,6 +789,7 @@ export default function CotizacionDetalle() {
                 setEmpresaSel={setEmpresaForm}
                 empresaActual={versionActiva.empresa_emisora}
                 idEmpresaPdf={versionActiva.archivo_pdf ? versionActiva.id_empresa_pdf : null}
+                enfocarEmpresa={enfocarEmpresa}
                 igvTasa={igvTasa}
                 totales={totalesEdit}
                 moneda={monedaForm}
@@ -1395,7 +1421,7 @@ function ItemsView({ version, igvTasa }) {
   );
 }
 
-function ItemsEditor({ items, setItems, modoIgv, setModoIgv, observ, setObserv, garantia, setGarantia, cuotas, setCuotas, cuentas, hayCuentas, cuentasSel, setCuentasSel, empresas, empresaSel, setEmpresaSel, empresaActual, idEmpresaPdf, igvTasa, totales, moneda, setMoneda, monedaOriginal, monedaBloqueada, tienePdf, onCancel, onSave, saving }) {
+function ItemsEditor({ items, setItems, modoIgv, setModoIgv, observ, setObserv, garantia, setGarantia, cuotas, setCuotas, cuentas, hayCuentas, cuentasSel, setCuentasSel, empresas, empresaSel, setEmpresaSel, empresaActual, idEmpresaPdf, enfocarEmpresa, igvTasa, totales, moneda, setMoneda, monedaOriginal, monedaBloqueada, tienePdf, onCancel, onSave, saving }) {
   const cargaFoto = useCargaArchivos();
   const monedas = useMonedas();
   // Mientras carga el catálogo (o si falla) se muestra al menos la vigente.
@@ -1404,24 +1430,45 @@ function ItemsEditor({ items, setItems, modoIgv, setModoIgv, observ, setObserv, 
 
   return (
     <div className="space-y-3">
-      <div className="max-w-xs">
-        <label className="label">Moneda</label>
-        <select className="select" value={moneda} disabled={!!monedaBloqueada}
-          onChange={e => setMoneda(e.target.value)}>
-          {opcionesMoneda.map(m => (
-            <option key={m.codigo} value={m.codigo}>{m.etiqueta}</option>
-          ))}
-        </select>
-        {monedaBloqueada ? (
-          <p className="text-[11px] text-carbon-500 mt-1">
-            No se cambia en una renegociación: el servicio {monedaBloqueada} y su cobro ya están en {monedaOriginal}.
-          </p>
-        ) : cambioMoneda && (
-          <p className="text-[11px] text-amber-700 mt-1">
-            Los precios no se convierten: se mantienen los mismos números, ahora en {moneda}. Revísalos antes de guardar
-            {tienePdf ? ' y luego regenera el PDF' : ''}.
-          </p>
-        )}
+      {/* Datos generales de la versión, a la vista al entrar a editar:
+          moneda y empresa emisora (razón social / RUC con que sale el PDF). */}
+      <div className="grid gap-3 sm:grid-cols-[minmax(0,16rem)_minmax(0,30rem)] items-start">
+        <div>
+          <label className="label">Moneda</label>
+          <select className="select" value={moneda} disabled={!!monedaBloqueada}
+            onChange={e => setMoneda(e.target.value)}>
+            {opcionesMoneda.map(m => (
+              <option key={m.codigo} value={m.codigo}>{m.etiqueta}</option>
+            ))}
+          </select>
+          {monedaBloqueada ? (
+            <p className="text-[11px] text-carbon-500 mt-1">
+              No se cambia en una renegociación: el servicio {monedaBloqueada} y su cobro ya están en {monedaOriginal}.
+            </p>
+          ) : cambioMoneda && (
+            <p className="text-[11px] text-amber-700 mt-1">
+              Los precios no se convierten: se mantienen los mismos números, ahora en {moneda}. Revísalos antes de guardar
+              {tienePdf ? ' y luego regenera el PDF' : ''}.
+            </p>
+          )}
+        </div>
+
+        <div>
+          <SelectorEmpresaEmisora
+            empresas={empresas}
+            value={empresaSel}
+            // Las cuentas del PDF son de la empresa: al cambiarla se vuelve a
+            // «todas las de la nueva empresa» (se ajustan más abajo).
+            onChange={id => { setEmpresaSel(id); setCuentasSel(null); }}
+            actual={empresaActual}
+            autoFocus={enfocarEmpresa}
+          />
+          {idEmpresaPdf != null && empresaSel && Number(empresaSel) !== idEmpresaPdf && (
+            <p className="text-[11px] text-sky-700 mt-1">
+              El PDF ya generado tiene otra empresa emisora: después de guardar, regenera el PDF.
+            </p>
+          )}
+        </div>
       </div>
 
       <ItemsCotizacionEditor
@@ -1462,20 +1509,6 @@ function ItemsEditor({ items, setItems, modoIgv, setModoIgv, observ, setObserv, 
       <div>
         <label className="label">Observaciones</label>
         <textarea className="textarea" rows="2" value={observ} onChange={e => setObserv(e.target.value)} />
-      </div>
-
-      <div>
-        <SelectorEmpresaEmisora
-          empresas={empresas}
-          value={empresaSel}
-          onChange={id => { setEmpresaSel(id); setCuentasSel(null); }}
-          actual={empresaActual}
-        />
-        {idEmpresaPdf != null && empresaSel && Number(empresaSel) !== idEmpresaPdf && (
-          <p className="text-[11px] text-sky-700 mt-1">
-            El PDF ya generado tiene otra empresa emisora: después de guardar, regenera el PDF.
-          </p>
-        )}
       </div>
 
       <SelectorCuentas

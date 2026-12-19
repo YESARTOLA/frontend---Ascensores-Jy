@@ -10,9 +10,9 @@ import { formatFecha, formatMonto } from '../../utils/formatters.js';
 import { TIPOS_DOCUMENTO_CUOTA, etiquetaDocumentoCuota, cuotasDeVersion } from '../../utils/documentosCuotaCotizacion.js';
 
 /**
- * Desglose por cuota de una cotización de Proyectos: cada cuota con su
- * factura, constancia de pago, detracción y un documento adicional (un archivo
- * por tipo), en miniatura como la foto de los ítems.
+ * Desglose por cuota de una cotización de Proyectos: cada cuota con sus
+ * facturas, constancias de pago, detracciones y documentos adicionales (uno o
+ * varios archivos por casilla), en miniatura como la foto de los ítems.
  *
  * Los documentos son de la cotización y se ligan al NÚMERO de cuota, no a la
  * versión: se ven en cualquier versión que tenga esa cuota. Si un documento
@@ -22,19 +22,25 @@ import { TIPOS_DOCUMENTO_CUOTA, etiquetaDocumentoCuota, cuotasDeVersion } from '
  * Props:
  *   cot       — cotización (usa id y cuotas_documentos)
  *   version   — versión que se está mirando (su plan de cuotas)
- *   editable  — puede adjuntar / cambiar / quitar
+ *   editable  — puede adjuntar / quitar
  *   onCambio  — (documentos) => void con la lista vigente tras cada cambio
  */
 export default function DocumentosCuotas({ cot, version, editable, onCambio }) {
   const toast = useToast();
   const carga = useCargaArchivos();
-  // Casilla en curso ("numero:tipo"): bloquea las demás mientras sube o quita.
+  // Operación en curso: { casilla: "numero:tipo", idDocumento? }. Bloquea las
+  // demás casillas mientras sube o quita.
   const [ocupada, setOcupada] = useState(null);
 
   const docs = cot.cuotas_documentos || [];
+  // Casilla ("numero:tipo") → documentos de esa casilla, en orden de carga.
   const porCasilla = useMemo(() => {
     const m = new Map();
-    for (const d of docs) m.set(`${d.numero_cuota}:${d.tipo}`, d);
+    for (const d of docs) {
+      const k = `${d.numero_cuota}:${d.tipo}`;
+      if (!m.has(k)) m.set(k, []);
+      m.get(k).push(d);
+    }
     return m;
   }, [docs]);
 
@@ -47,40 +53,57 @@ export default function DocumentosCuotas({ cot, version, editable, onCambio }) {
     return [...cuotas, ...huerfanas].sort((a, b) => a.numero_cuota - b.numero_cuota);
   }, [version, docs]);
 
-  const tiene = (numero, tipo) => (porCasilla.has(`${numero}:${tipo}`) ? 1 : 0);
+  const cantidad = (numero, tipo) => porCasilla.get(`${numero}:${tipo}`)?.length || 0;
   const { filas, orden } = useOrdenLocal(filasBase, {
     numero: 'numero_cuota',
     vencimiento: 'fecha_vencimiento',
     monto: c => (c.monto == null ? null : Number(c.monto)),
-    ...Object.fromEntries(TIPOS_DOCUMENTO_CUOTA.map(t => [t.codigo, c => tiene(c.numero_cuota, t.codigo)]))
+    ...Object.fromEntries(TIPOS_DOCUMENTO_CUOTA.map(t => [t.codigo, c => cantidad(c.numero_cuota, t.codigo)]))
   });
 
   const totalDocs = docs.length;
-  const totalCasillas = filasBase.filter(c => !c.fueraDelPlan).length * TIPOS_DOCUMENTO_CUOTA.length;
+  const cuotasPlan = filasBase.filter(c => !c.fueraDelPlan);
+  const totalCasillas = cuotasPlan.length * TIPOS_DOCUMENTO_CUOTA.length;
+  const casillasConDoc = cuotasPlan.reduce(
+    (acc, c) => acc + TIPOS_DOCUMENTO_CUOTA.filter(t => cantidad(c.numero_cuota, t.codigo) > 0).length, 0);
 
-  const subir = async (numero, tipo, file) => {
-    if (!file || ocupada) return;
-    const casilla = `${numero}:${tipo}`;
-    const reemplaza = porCasilla.has(casilla);
-    setOcupada(casilla);
+  // Sube uno o varios archivos a la casilla, uno detrás de otro: cada uno se
+  // liga a la cuota apenas termina de subir, así un fallo a mitad de camino no
+  // se lleva los que ya quedaron adjuntados.
+  const subir = async (numero, tipo, files) => {
+    const lista = Array.from(files || []);
+    if (lista.length === 0 || ocupada) return;
+    setOcupada({ casilla: `${numero}:${tipo}` });
+    const etiqueta = etiquetaDocumentoCuota(tipo);
+    let ultimaLista = null;
+    let adjuntados = 0;
     try {
-      const arch = await carga.subirUno(file, 'cotizaciones');
-      const lista = await cotizacionesService.adjuntarDocumentoCuota(cot.id, numero, tipo, arch.id);
-      onCambio(Array.isArray(lista) ? lista : []);
-      toast.success(`${reemplaza ? 'Documento reemplazado' : 'Documento adjuntado'} · Cuota ${numero} · ${etiquetaDocumentoCuota(tipo)}`);
+      await carga.subirVarios(lista, 'cotizaciones', {
+        onArchivoSubido: async (arch) => {
+          const r = await cotizacionesService.adjuntarDocumentoCuota(cot.id, numero, tipo, arch.id);
+          ultimaLista = Array.isArray(r) ? r : [];
+          adjuntados += 1;
+        }
+      });
+      toast.success(`${adjuntados === 1 ? 'Documento adjuntado' : `${adjuntados} documentos adjuntados`} · Cuota ${numero} · ${etiqueta}`);
     } catch (err) {
-      if (!err?.cancelado) toast.error(err.response?.data?.error || 'No se pudo adjuntar el documento');
+      if (!err?.cancelado) {
+        const motivo = err.response?.data?.error || 'No se pudo adjuntar el documento';
+        toast.error(adjuntados ? `${motivo} (se adjuntaron ${adjuntados} de ${lista.length})` : motivo);
+      }
     } finally {
+      if (ultimaLista) onCambio(ultimaLista);
       setOcupada(null);
     }
   };
 
-  const quitar = async (numero, tipo) => {
+  const quitar = async (numero, tipo, doc) => {
     if (ocupada) return;
-    if (!confirm(`¿Quitar el documento «${etiquetaDocumentoCuota(tipo)}» de la cuota ${numero}?`)) return;
-    setOcupada(`${numero}:${tipo}`);
+    const nombre = doc.archivo?.nombre_original;
+    if (!confirm(`¿Quitar ${nombre ? `«${nombre}»` : 'este documento'} (${etiquetaDocumentoCuota(tipo)}) de la cuota ${numero}?`)) return;
+    setOcupada({ casilla: `${numero}:${tipo}`, idDocumento: doc.id });
     try {
-      const lista = await cotizacionesService.quitarDocumentoCuota(cot.id, numero, tipo);
+      const lista = await cotizacionesService.quitarDocumentoCuota(cot.id, numero, tipo, doc.id);
       onCambio(Array.isArray(lista) ? lista : []);
       toast.success('Documento quitado');
     } catch (err) {
@@ -96,12 +119,13 @@ export default function DocumentosCuotas({ cot, version, editable, onCambio }) {
         <div>
           <div className="text-sm font-semibold text-carbon-800">Desglose por cuota</div>
           <p className="text-xs text-carbon-500 mt-0.5 max-w-2xl">
-            Cada cuota guarda su factura, constancia de pago, detracción y un documento adicional.
+            Cada cuota guarda sus facturas, constancias de pago, detracciones y documentos adicionales:
+            en cada casilla se pueden adjuntar uno o varios archivos.
             Esta documentación queda solo en la cotización: no se copia al proyecto al aprobar.
           </p>
         </div>
-        <span className="badge-gray" title="Documentos adjuntados sobre el total de casillas de las cuotas del plan">
-          {totalDocs} de {totalCasillas} documento(s)
+        <span className="badge-gray" title="Archivos adjuntados y casillas de las cuotas del plan que ya tienen al menos uno">
+          {totalDocs} documento(s) · {casillasConDoc} de {totalCasillas} casillas
         </span>
       </div>
 
@@ -115,8 +139,8 @@ export default function DocumentosCuotas({ cot, version, editable, onCambio }) {
               <ThOrden campo="vencimiento" orden={orden} className="w-28">Vencimiento</ThOrden>
               <ThOrden campo="monto" orden={orden} className="text-right w-32">Monto</ThOrden>
               {TIPOS_DOCUMENTO_CUOTA.map(t => (
-                <ThOrden key={t.codigo} campo={t.codigo} orden={orden} className="min-w-[9rem]"
-                  title={`Con o sin ${t.etiqueta.toLowerCase()}. Pulsa para ordenar.`}>
+                <ThOrden key={t.codigo} campo={t.codigo} orden={orden} className="min-w-[10rem]"
+                  title={`Cantidad de archivos de ${t.etiqueta.toLowerCase()}. Pulsa para ordenar.`}>
                   {t.corta || t.etiqueta}
                 </ThOrden>
               ))}
@@ -125,14 +149,15 @@ export default function DocumentosCuotas({ cot, version, editable, onCambio }) {
           <tbody>
             {filas.map(c => {
               const n = c.numero_cuota;
-              const docsCuota = TIPOS_DOCUMENTO_CUOTA.filter(t => tiene(n, t.codigo)).length;
+              const tiposConDoc = TIPOS_DOCUMENTO_CUOTA.filter(t => cantidad(n, t.codigo) > 0).length;
               return (
                 <tr key={n} className={`table-row-hover ${c.fueraDelPlan ? 'bg-amber-50/40' : ''}`}>
                   <td className="table-td align-top">
                     <div className="flex items-center gap-2">
                       <span className="font-medium">Cuota {n}</span>
-                      <span className={`text-[10px] font-semibold ${docsCuota === TIPOS_DOCUMENTO_CUOTA.length ? 'text-emerald-700' : 'text-carbon-400'}`}>
-                        {docsCuota}/{TIPOS_DOCUMENTO_CUOTA.length}
+                      <span className={`text-[10px] font-semibold ${tiposConDoc === TIPOS_DOCUMENTO_CUOTA.length ? 'text-emerald-700' : 'text-carbon-400'}`}
+                        title="Tipos de documento con al menos un archivo">
+                        {tiposConDoc}/{TIPOS_DOCUMENTO_CUOTA.length}
                       </span>
                     </div>
                     {c.fueraDelPlan
@@ -147,17 +172,18 @@ export default function DocumentosCuotas({ cot, version, editable, onCambio }) {
                     const casilla = `${n}:${t.codigo}`;
                     return (
                       <td key={t.codigo} className="table-td align-top">
-                        <CeldaDocumento
-                          doc={porCasilla.get(casilla)}
+                        <CeldaDocumentos
+                          docs={porCasilla.get(casilla) || []}
                           etiqueta={`${t.etiqueta} · cuota ${n}`}
                           // Una cuota fuera del plan ya no admite documentos
                           // nuevos (el backend lo rechaza): solo ver o quitar.
                           puedeSubir={editable && !c.fueraDelPlan}
                           puedeQuitar={editable}
-                          enCurso={ocupada === casilla}
+                          subiendo={ocupada?.casilla === casilla && !ocupada.idDocumento}
+                          quitandoId={ocupada?.casilla === casilla ? ocupada.idDocumento : null}
                           bloqueada={!!ocupada}
-                          onSubir={file => subir(n, t.codigo, file)}
-                          onQuitar={() => quitar(n, t.codigo)}
+                          onSubir={files => subir(n, t.codigo, files)}
+                          onQuitar={doc => quitar(n, t.codigo, doc)}
                         />
                       </td>
                     );
@@ -184,75 +210,67 @@ function extension(archivo) {
   return partes.length > 1 ? partes.pop().slice(0, 4).toUpperCase() : 'DOC';
 }
 
-// Casilla de un documento: miniatura (abre la vista previa) con Cambiar /
-// Quitar, o el botón para subirlo.
-function CeldaDocumento({ doc, etiqueta, puedeSubir, puedeQuitar, enCurso, bloqueada, onSubir, onQuitar }) {
+// Casilla de una cuota y un tipo: las miniaturas de sus documentos (cada una
+// abre la vista previa y trae su × para quitarla) y el botón «+» para sumar
+// uno o varios archivos más.
+function CeldaDocumentos({ docs, etiqueta, puedeSubir, puedeQuitar, subiendo, quitandoId, bloqueada, onSubir, onQuitar }) {
   const { open } = useFilePreview();
   const inputRef = useRef(null);
   const elegir = (e) => {
-    const file = e.target.files?.[0];
+    const files = Array.from(e.target.files || []);
     e.target.value = '';
-    if (file) onSubir(file);
+    if (files.length) onSubir(files);
   };
-  const input = <input ref={inputRef} type="file" className="hidden" onChange={elegir} disabled={bloqueada} />;
 
-  if (!doc) {
-    if (!puedeSubir) return <span className="text-slate-400 text-xs">—</span>;
-    return (
-      <>
-        <button type="button" onClick={() => inputRef.current?.click()} disabled={bloqueada}
-          title={`Subir ${etiqueta}`}
-          aria-label={`Subir ${etiqueta}`}
-          className="h-10 w-10 rounded border border-dashed border-carbon-300 text-carbon-400 hover:border-brand-400 hover:text-brand-600 grid place-items-center text-lg leading-none transition disabled:opacity-40 disabled:pointer-events-none">
-          {enCurso ? <span className="text-[10px]">…</span> : '+'}
-        </button>
-        {input}
-      </>
-    );
-  }
+  if (docs.length === 0 && !puedeSubir) return <span className="text-slate-400 text-xs">—</span>;
 
-  const archivo = doc.archivo;
-  const verArchivo = () => archivo && open(archivo);
   return (
-    <div className="flex items-center gap-2">
-      <button type="button" onClick={verArchivo} title={`${etiqueta}: ${archivo?.nombre_original || 'ver archivo'}`}
-        className="shrink-0 rounded ring-1 ring-slate-200 hover:ring-brand-300 transition">
-        {esImagen(archivo)
-          ? <img src={assetUrl(archivo.ruta_almacenamiento)} alt={etiqueta} className="h-10 w-10 object-cover rounded" />
-          : (
-            <span className="h-10 w-10 rounded bg-white grid place-items-center">
-              <span className="flex flex-col items-center leading-none">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"
-                  strokeLinecap="round" strokeLinejoin="round" className="text-brand-600">
-                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" />
-                </svg>
-                <span className="text-[8px] font-bold text-carbon-500 mt-0.5">{extension(archivo)}</span>
-              </span>
-            </span>
-          )}
-      </button>
-      {(puedeSubir || puedeQuitar) && (
-        <div className="flex flex-col items-start gap-0.5 min-w-0">
-          {enCurso ? (
-            <span className="text-[11px] text-carbon-500">Procesando…</span>
-          ) : (
-            <>
-              {puedeSubir && (
-                <button type="button" onClick={() => inputRef.current?.click()} disabled={bloqueada}
-                  className="text-[11px] text-carbon-500 hover:text-brand-700 hover:underline disabled:opacity-40">
-                  Cambiar
-                </button>
-              )}
-              {puedeQuitar && (
-                <button type="button" onClick={onQuitar} disabled={bloqueada}
-                  className="text-[11px] text-carbon-400 hover:text-rose-600 hover:underline disabled:opacity-40">
-                  Quitar
-                </button>
-              )}
-            </>
-          )}
-          {input}
-        </div>
+    <div className="flex flex-wrap items-center gap-2">
+      {docs.map((doc, i) => {
+        const archivo = doc.archivo;
+        const nombre = archivo?.nombre_original || 'ver archivo';
+        const posicion = docs.length > 1 ? ` (${i + 1} de ${docs.length})` : '';
+        const quitando = quitandoId === doc.id;
+        return (
+          <div key={doc.id} className={`relative shrink-0 ${quitando ? 'opacity-40' : ''}`}>
+            <button type="button" onClick={() => archivo && open(archivo)}
+              title={`${etiqueta}${posicion}: ${nombre}`}
+              className="block rounded ring-1 ring-slate-200 hover:ring-brand-300 transition">
+              {esImagen(archivo)
+                ? <img src={assetUrl(archivo.ruta_almacenamiento)} alt={`${etiqueta}${posicion}`} className="h-10 w-10 object-cover rounded" />
+                : (
+                  <span className="h-10 w-10 rounded bg-white grid place-items-center">
+                    <span className="flex flex-col items-center leading-none">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"
+                        strokeLinecap="round" strokeLinejoin="round" className="text-brand-600">
+                        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" />
+                      </svg>
+                      <span className="text-[8px] font-bold text-carbon-500 mt-0.5">{extension(archivo)}</span>
+                    </span>
+                  </span>
+                )}
+            </button>
+            {puedeQuitar && (
+              <button type="button" onClick={() => onQuitar(doc)} disabled={bloqueada}
+                title={`Quitar ${nombre}`}
+                aria-label={`Quitar ${nombre} (${etiqueta})`}
+                className="absolute -top-1.5 -right-1.5 h-4 w-4 rounded-full bg-white ring-1 ring-carbon-200 text-carbon-400 hover:text-rose-600 hover:ring-rose-300 grid place-items-center text-[11px] leading-none shadow-sm transition disabled:opacity-40 disabled:pointer-events-none">
+                ×
+              </button>
+            )}
+          </div>
+        );
+      })}
+      {puedeSubir && (
+        <>
+          <button type="button" onClick={() => inputRef.current?.click()} disabled={bloqueada}
+            title={docs.length ? `Agregar más archivos a ${etiqueta}` : `Subir ${etiqueta} (puedes elegir varios archivos)`}
+            aria-label={docs.length ? `Agregar más archivos a ${etiqueta}` : `Subir ${etiqueta}`}
+            className="h-10 w-10 rounded border border-dashed border-carbon-300 text-carbon-400 hover:border-brand-400 hover:text-brand-600 grid place-items-center text-lg leading-none transition disabled:opacity-40 disabled:pointer-events-none">
+            {subiendo ? <span className="text-[10px]">…</span> : '+'}
+          </button>
+          <input ref={inputRef} type="file" multiple className="hidden" onChange={elegir} disabled={bloqueada} />
+        </>
       )}
     </div>
   );

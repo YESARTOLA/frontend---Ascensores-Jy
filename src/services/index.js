@@ -489,12 +489,13 @@ export const cotizacionesService = {
   pdf: (id, v) => api.get(`/cotizaciones/${id}/versiones/${v}/pdf`).then(r => r.data?.data ?? r.data),
   attachArchivo: (id, id_archivo) => api.post(`/cotizaciones/${id}/archivos`, { id_archivo }).then(r => r.data?.data ?? r.data),
   removeArchivo: (id, idAdjunto) => api.delete(`/cotizaciones/${id}/archivos/${idAdjunto}`).then(r => r.data),
-  // Documentación por cuota (Proyectos). Ambas devuelven la lista vigente de
-  // documentos de la cotización.
+  // Documentación por cuota (Proyectos): varios archivos por tipo y cuota.
+  // Adjuntar suma uno más a la casilla; quitar borra uno concreto por su id.
+  // Ambas devuelven la lista vigente de documentos de la cotización.
   adjuntarDocumentoCuota: (id, numero, tipo, id_archivo) =>
-    api.put(`/cotizaciones/${id}/cuotas/${numero}/documentos/${tipo}`, { id_archivo }).then(r => r.data?.data ?? r.data),
-  quitarDocumentoCuota: (id, numero, tipo) =>
-    api.delete(`/cotizaciones/${id}/cuotas/${numero}/documentos/${tipo}`).then(r => r.data?.data ?? r.data)
+    api.post(`/cotizaciones/${id}/cuotas/${numero}/documentos/${tipo}`, { id_archivo }).then(r => r.data?.data ?? r.data),
+  quitarDocumentoCuota: (id, numero, tipo, idDocumento) =>
+    api.delete(`/cotizaciones/${id}/cuotas/${numero}/documentos/${tipo}/${idDocumento}`).then(r => r.data?.data ?? r.data)
 };
 
 export const configuracionService = {

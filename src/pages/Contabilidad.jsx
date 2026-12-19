@@ -13,6 +13,7 @@ import FiltroMoneda, { etiquetaDeMoneda } from '../components/common/FiltroMoned
 import OtModal from '../components/common/OtModal.jsx';
 import CardMetrica from '../components/common/CardMetrica.jsx';
 import FechaServicioCelda, { AYUDA_FECHA_SERVICIO } from '../components/common/FechaServicioCelda.jsx';
+import EmpresaEmisoraCelda, { AYUDA_EMPRESA_EMISORA } from '../components/common/EmpresaEmisoraCelda.jsx';
 import { useToast } from '../components/common/Toast.jsx';
 import { ArchivosFacturaBorrador, DocumentosAdicionalesBorrador, aPayloadDocumentos, idsArchivosFactura } from '../components/facturas/DocumentosFactura.jsx';
 import { CampoNumerosOperacion, limpiarNumerosOperacion } from '../components/facturas/NumerosOperacion.jsx';
@@ -251,6 +252,12 @@ const listarRealizados = (params) => serviciosService.realizadosPaginate({ ...pa
 // Tipo de servicio legible (nombre del subtipo).
 const tipoServicioLabel = (r) => r.servicio?.tipo_servicio?.nombre || '—';
 
+// "Empresa emisora": la de la cotización del servicio (su última versión
+// aprobada), resuelta en el backend (utils/empresaEmisora.js). Los servicios sin
+// cotización —visitas de un plan, servicios directos— no eligen empresa.
+const empresaDe = (r) => r.empresa_emisora || null;
+const SIN_EMPRESA = 'Sin cotización: las visitas de un plan de mantenimiento y los servicios directos no eligen empresa emisora';
+
 // Situación de pago: Cancelado (pagado) | Pendiente.
 const situacionPago = (r) => (COBRO_CANCELADO.includes(r.estado_cobro) ? 'Cancelado' : 'Pendiente');
 
@@ -300,6 +307,8 @@ const COLUMNAS_EXPORT = [
   { header: 'Edificio', get: r => nombreEdificioDeAscensores(r.servicio) },
   { header: 'Ascensor', get: r => resumenAscensores(r.servicio) },
   { header: 'Tipo de servicio', get: r => tipoServicioLabel(r) },
+  { header: 'Empresa emisora', get: r => empresaDe(r)?.razon_social || '' },
+  { header: 'RUC emisora', get: r => empresaDe(r)?.ruc || '' },
   { header: 'Moneda', get: r => etiquetaMoneda(monedaDe(r)) },
   {
     header: 'Total',
@@ -671,6 +680,7 @@ export default function Contabilidad() {
                   <ThOrden campo="cliente" orden={orden}>Razón social</ThOrden>
                   <ThOrden campo="edificio" orden={orden}>Edificio</ThOrden>
                   <ThOrden campo="tipo_servicio" orden={orden}>Tipo de servicio</ThOrden>
+                  <ThOrden campo="empresa" orden={orden} title={AYUDA_EMPRESA_EMISORA}>Empresa emisora</ThOrden>
                   <ThOrden campo="ot" orden={orden}>OT</ThOrden>
                   <ThOrden campo={campoFinanzas('total')} orden={orden} className="text-right">Total</ThOrden>
                   {GRUPOS_FACTURACION.slice().reverse().map(g => (
@@ -714,6 +724,7 @@ export default function Contabilidad() {
                           <div className="font-mono text-slate-500" title={codigosAscensores(r.servicio).join(', ')}>{resumenAscensores(r.servicio)}</div>
                         </td>
                         <td className="table-td text-xs">{tipoServicioLabel(r)}</td>
+                        <td className="table-td text-xs"><EmpresaEmisoraCelda empresa={empresaDe(r)} vacio={SIN_EMPRESA} /></td>
                         <td className="table-td">
                           {tieneOt ? (
                             <button
