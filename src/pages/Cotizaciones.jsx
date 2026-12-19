@@ -19,6 +19,8 @@ import EmptyState from '../components/common/EmptyState.jsx';
 import Pagination, { usePaginatedList } from '../components/common/Pagination.jsx';
 import ThOrden from '../components/common/ThOrden.jsx';
 import EmpresaEmisoraCelda, { AYUDA_EMPRESA_EMISORA } from '../components/common/EmpresaEmisoraCelda.jsx';
+import FiltroEmpresaEmisora from '../components/common/FiltroEmpresaEmisora.jsx';
+import { useEmpresasEmisorasFiltro } from '../hooks/useEmpresasEmisorasFiltro.js';
 import PadreTabs from '../components/common/PadreTabs.jsx';
 import { useToast } from '../components/common/Toast.jsx';
 import BarraProgresoCarga from '../components/common/BarraProgresoCarga.jsx';
@@ -147,7 +149,11 @@ export default function Cotizaciones() {
   // Filtros persistidos: siguen activos al abrir una cotización y volver.
   // `numero`: N.º de cotización; el backend lo compara exacto contra el
   // correlativo ("393" → COT-AAAA-000393), ver utils/codigoCotizacion.js.
-  const [filtros, setFiltros] = usePersistentState('cotizaciones:filtros', { q: '', numero: '', estado_global: '', id_cliente: '', id_ascensor: '', id_tipo_servicio: '', desde: '', hasta: '', incluir_anuladas: '' });
+  // `id_empresa_emisora`: empresa de la versión que muestra la fila.
+  const [filtros, setFiltros] = usePersistentState('cotizaciones:filtros', { q: '', numero: '', estado_global: '', id_cliente: '', id_ascensor: '', id_tipo_servicio: '', id_empresa_emisora: '', desde: '', hasta: '', incluir_anuladas: '' });
+  // Catálogo del filtro: activas + eliminadas que siguen en alguna cotización
+  // (`empresas`, en cambio, son solo las activas que ofrece el formulario).
+  const empresasFiltro = useEmpresasEmisorasFiltro();
   // Estados posibles según el backend (SSoT). Se cargan una vez al montar.
   const [estadosGlobales, setEstadosGlobales] = useState([]);
   // Filtros "virtuales" (p.ej. 'Aprobadas' = todas las aceptadas, incluidas las
@@ -749,6 +755,8 @@ export default function Cotizaciones() {
             onChange={({ desde, hasta }) => setFiltros(f => ({ ...f, desde, hasta }))}
             placeholder={etiquetaRango}
           />
+          <FiltroEmpresaEmisora empresas={empresasFiltro} value={filtros.id_empresa_emisora}
+            onChange={id => setFiltros(f => ({ ...f, id_empresa_emisora: id }))} />
           <label className="flex items-center gap-2 text-sm text-slate-600 cursor-pointer col-span-2 sm:col-span-1">
             <input
               type="checkbox"

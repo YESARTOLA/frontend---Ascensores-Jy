@@ -14,6 +14,8 @@ import OtModal from '../components/common/OtModal.jsx';
 import CardMetrica from '../components/common/CardMetrica.jsx';
 import FechaServicioCelda, { AYUDA_FECHA_SERVICIO } from '../components/common/FechaServicioCelda.jsx';
 import EmpresaEmisoraCelda, { AYUDA_EMPRESA_EMISORA } from '../components/common/EmpresaEmisoraCelda.jsx';
+import FiltroEmpresaEmisora, { etiquetaDeEmpresa } from '../components/common/FiltroEmpresaEmisora.jsx';
+import { useEmpresasEmisorasFiltro } from '../hooks/useEmpresasEmisorasFiltro.js';
 import { useToast } from '../components/common/Toast.jsx';
 import { ArchivosFacturaBorrador, DocumentosAdicionalesBorrador, aPayloadDocumentos, idsArchivosFactura } from '../components/facturas/DocumentosFactura.jsx';
 import { CampoNumerosOperacion, limpiarNumerosOperacion } from '../components/facturas/NumerosOperacion.jsx';
@@ -31,10 +33,10 @@ import { precioMensualDelPlan } from '../utils/planMantenimiento.js';
 import { usePersistentState } from '../utils/usePersistentState.js';
 // `desde`/`hasta` = rango de "Fecha servicio"; `registro_*` = "Fecha registro"
 // (de la OT); `comprobante_*` = "Fecha comprobante"; `monto_min`/`monto_max` =
-// rango de la columna "Total".
+// rango de la columna "Total"; `id_empresa_emisora` = columna "Empresa emisora".
 const FILTROS_INICIALES = {
   q: '', tipo_categoria: '', situacion: '', estado_cobro: '',
-  grupo_facturacion: '', moneda: '', desde: '', hasta: '',
+  grupo_facturacion: '', moneda: '', id_empresa_emisora: '', desde: '', hasta: '',
   registro_desde: '', registro_hasta: '', comprobante_desde: '', comprobante_hasta: '',
   aprobacion_desde: '', aprobacion_hasta: '', monto_min: '', monto_max: ''
 };
@@ -359,6 +361,8 @@ export default function Contabilidad() {
   // Catálogo de monedas: alimenta el filtro y nombra la divisa elegida en la
   // cabecera del export.
   const monedas = useMonedas();
+  // Catálogo del filtro "Empresa emisora" (también nombra la elegida en el export).
+  const empresas = useEmpresasEmisorasFiltro();
   const { esSuperAdmin, esAdmin, esContabilidad, puedeVerPrecio } = useAuth();
   // Mismos roles que admite la ruta de facturas en el backend.
   const puedeFacturar = esSuperAdmin || esAdmin || esContabilidad;
@@ -416,6 +420,7 @@ export default function Contabilidad() {
     if (filtros.estado_cobro) p.push(`Estado cobro: ${filtros.estado_cobro}`);
     if (filtros.grupo_facturacion) p.push(`Facturación: ${GRUPOS_FACTURACION.find(g => g.value === filtros.grupo_facturacion)?.titulo || filtros.grupo_facturacion}`);
     if (filtros.moneda) p.push(`Moneda: ${etiquetaDeMoneda(monedas, filtros.moneda)}`);
+    if (filtros.id_empresa_emisora) p.push(`Empresa emisora: ${etiquetaDeEmpresa(empresas, filtros.id_empresa_emisora)}`);
     if (filtros.desde) p.push(`Fecha servicio desde: ${filtros.desde}`);
     if (filtros.hasta) p.push(`Fecha servicio hasta: ${filtros.hasta}`);
     if (filtros.registro_desde) p.push(`Fecha registro desde: ${filtros.registro_desde}`);
@@ -658,7 +663,11 @@ export default function Contabilidad() {
             <input type="number" min="0" step="0.01" inputMode="decimal" className="input" placeholder="Monto hasta"
               value={filtros.monto_max} onChange={e => setF('monto_max', e.target.value)} />
           </div>
-          <button onClick={() => setFiltros(FILTROS_INICIALES)} className="btn-secondary lg:col-span-6">Limpiar filtros</button>
+          {/* Empresa de la cotización del servicio: al elegir una, los
+              servicios sin cotización (visitas de plan, directos) salen. */}
+          <FiltroEmpresaEmisora empresas={empresas} value={filtros.id_empresa_emisora}
+            onChange={v => setF('id_empresa_emisora', v)} />
+          <button onClick={() => setFiltros(FILTROS_INICIALES)} className="btn-secondary sm:col-span-3 lg:col-span-5">Limpiar filtros</button>
         </div>
       </div>
       )}

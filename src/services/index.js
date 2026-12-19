@@ -513,7 +513,8 @@ export const cuentasBancariasService = {
 };
 
 export const empresasEmisorasService = {
-  list: () => api.get('/empresas-emisoras').then(r => r.data?.data ?? r.data),
+  // params: { incluir_eliminadas: 1 } suma las eliminadas que siguen en alguna cotización (filtros).
+  list: (params) => api.get('/empresas-emisoras', { params }).then(r => r.data?.data ?? r.data),
   create: (d) => api.post('/empresas-emisoras', d).then(r => r.data?.data ?? r.data),
   update: (id, d) => api.put(`/empresas-emisoras/${id}`, d).then(r => r.data?.data ?? r.data),
   remove: (id) => api.delete(`/empresas-emisoras/${id}`).then(r => r.data)
